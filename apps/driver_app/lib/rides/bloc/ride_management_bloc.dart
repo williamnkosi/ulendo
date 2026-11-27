@@ -306,6 +306,16 @@ class RideManagementBloc
         ),
       );
 
+      // Update backend to record ride acceptance
+      try {
+        await _rideManagementService.acceptRide(_currentRideId!);
+        _logger.i('Backend updated: ride $_currentRideId marked as driver_accepted');
+      } catch (e) {
+        _logger.e('Failed to update backend with ride acceptance: $e');
+        emit(RideManagementError('Failed to update backend: ${e.toString()}'));
+        return;
+      }
+
       // Fetch polylines from DRIVER'S CURRENT LOCATION to PICKUP
       Set<Polyline>? polylines;
       final driverLat = _currentLocation?.latitude ?? 0.0;

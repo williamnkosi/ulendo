@@ -14,7 +14,7 @@
     "test:emulators": "node scripts/run-emulator-tests.js"
   },
   "engines": {
-    "node": "20"
+    "node": "22"
   },
   "main": "lib/index.js",
   "dependencies": {
