@@ -1,5 +1,6 @@
 import { RideLocation } from "./location";
 import { RideStatusEnum } from "./ride";
+import { DriverStatusEnum } from "./driver";
 
 /** The authenticated caller supplies identity, never the request body. */
 export interface RequestRideRequest {
@@ -20,4 +21,10 @@ export interface RideCommandRequest {
 export interface RideCommandResponse {
   rideId: string;
   status: RideStatusEnum;
+}
+
+/** Availability commands take no data; identity comes from authentication. */
+export interface DriverAvailabilityResponse {
+  driverId: string;
+  status: DriverStatusEnum.AVAILABLE | DriverStatusEnum.OFFLINE;
 }

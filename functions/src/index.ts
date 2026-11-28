@@ -4,3 +4,5 @@ export { acceptRideFunction } from "./rides/accept_ride_callable";
 export { arriveAtPickupFunction } from "./rides/arrive_at_pickup_callable";
 export { startRideFunction } from "./rides/start_ride_callable";
 export { completeRideFunction } from "./rides/complete_ride_callable";
+export { goOnlineFunction } from "./drivers/go_online_callable";
+export { goOfflineFunction } from "./drivers/go_offline_callable";

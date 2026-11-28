@@ -31,7 +31,8 @@ or Firestore history because the live completed record is removed.
 
 The Flutter apps and database rules have not migrated to this contract. Old
 `lat`/`lng`, `userId`, rider-keyed rides, and legacy status values are unsupported
-by these commands. Driver online/offline and location remain direct app writes.
+by these commands. Driver online/offline now have callable functions; location
+remains a direct app write. See ../drivers/README.md for the availability API.
 Rules must grant participant reads and restrict lifecycle/pointer writes to the
 backend. Do not deploy as an isolated upgrade to the existing apps.
 
