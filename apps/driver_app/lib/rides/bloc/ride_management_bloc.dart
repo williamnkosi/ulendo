@@ -9,6 +9,7 @@ import 'package:ulendo_models/models/location_data.dart';
 import 'package:ulendo_models/models/location.dart';
 import 'package:ulendo_models/models/ride_request.dart';
 import 'package:ulendo_models/models/ride_notification_message.dart';
+import 'package:ulendo_models/models/ride_status.dart';
 import 'package:logger/logger.dart';
 
 part 'ride_management_event.dart';
@@ -205,19 +206,12 @@ class RideManagementBloc
         return;
       }
 
-      // Extract location arrays [lat, lng]
-      final pickupLocation = pickupData['location'] as List<dynamic>;
-      final dropoffLocation = dropoffData['location'] as List<dynamic>;
-
-      _logger.d('Pickup location array: $pickupLocation');
-      _logger.d('Dropoff location array: $dropoffLocation');
-
-      final pickupLat = (pickupLocation[0] as num).toDouble();
-      final pickupLng = (pickupLocation[1] as num).toDouble();
+      final pickupLat = (pickupData['latitude'] as num).toDouble();
+      final pickupLng = (pickupData['longitude'] as num).toDouble();
       final pickupAddress = (pickupData['address'] as String?) ?? '';
 
-      final dropoffLat = (dropoffLocation[0] as num).toDouble();
-      final dropoffLng = (dropoffLocation[1] as num).toDouble();
+      final dropoffLat = (dropoffData['latitude'] as num).toDouble();
+      final dropoffLng = (dropoffData['longitude'] as num).toDouble();
       final dropoffAddress = (dropoffData['address'] as String?) ?? '';
 
       _logger.i(
@@ -298,7 +292,7 @@ class RideManagementBloc
                 pickupLng: _currentRide!.pickup.lng,
                 dropoffLat: _currentRide!.dropoff.lat,
                 dropoffLng: _currentRide!.dropoff.lng,
-                status: 'driver_accepted',
+                status: RideStatus.accepted.wireValue,
               ),
           currentLocation:
               _currentLocation ??
@@ -309,7 +303,7 @@ class RideManagementBloc
       // Update backend to record ride acceptance
       try {
         await _rideManagementService.acceptRide(_currentRideId!);
-        _logger.i('Backend updated: ride $_currentRideId marked as driver_accepted');
+        _logger.i('Backend accepted ride $_currentRideId');
       } catch (e) {
         _logger.e('Failed to update backend with ride acceptance: $e');
         emit(RideManagementError('Failed to update backend: ${e.toString()}'));
@@ -396,6 +390,8 @@ class RideManagementBloc
         return;
       }
 
+      await _rideManagementService.arriveAtPickup(_currentRideId!);
+
       emit(
         Waiting(
           rideRequest: _currentRide!,
@@ -450,6 +446,8 @@ class RideManagementBloc
           '⚠️ Current location is null, cannot calculate polylines to destination',
         );
       }
+
+      await _rideManagementService.startRide(_currentRideId!);
 
       emit(
         EnRouteToDestination(
