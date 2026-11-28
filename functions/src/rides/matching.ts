@@ -1,5 +1,5 @@
+import "../config/firebase";
 /* eslint-disable operator-linebreak */
-import { getApps, initializeApp, AppOptions } from "firebase-admin/app";
 import { Database, getDatabase } from "firebase-admin/database";
 import { getMessaging } from "firebase-admin/messaging";
 import * as functions from "firebase-functions/v1";
@@ -13,15 +13,8 @@ import {
   DriverStatusEnum,
   RideStatusEnum,
 } from "../types/legacy";
-import { calculateGeohash } from "../utils/calculate-geohash";
+import { calculateGeohash } from "../shared/calculate_geohash";
 
-const appOptions: AppOptions = {
-  databaseURL: "https://ulendo-dev-default-rtdb.firebaseio.com",
-};
-
-if (getApps().length === 0) {
-  initializeApp(appOptions);
-}
 
 function calculateDistance(
   lat1: number,

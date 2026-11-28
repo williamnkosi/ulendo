@@ -1,17 +1,10 @@
-import { getApps, initializeApp, AppOptions } from "firebase-admin/app";
+import "../config/firebase";
 import { getDatabase } from "firebase-admin/database";
 import { getFirestore } from "firebase-admin/firestore";
 import * as functions from "firebase-functions/v1";
 import * as logger from "firebase-functions/logger";
 import { RideData, RideStatusEnum } from "../types/legacy";
 
-const appOptions: AppOptions = {
-  databaseURL: "https://ulendo-dev-default-rtdb.firebaseio.com",
-};
-
-if (getApps().length === 0) {
-  initializeApp(appOptions);
-}
 
 /**
  * Listen to active_rides in Realtime Database

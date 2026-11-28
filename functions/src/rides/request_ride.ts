@@ -1,16 +1,9 @@
-import { getApps, initializeApp, AppOptions } from "firebase-admin/app";
+import "../config/firebase";
 import { getDatabase } from "firebase-admin/database";
 import * as functions from "firebase-functions/v1";
 import * as logger from "firebase-functions/logger";
-import { createRideRecord } from "../utils/create-ride-record";
+import { createRideRecord } from "./create_ride_record";
 
-const appOptions: AppOptions = {
-  databaseURL: "https://ulendo-dev-default-rtdb.firebaseio.com",
-};
-
-if (getApps().length === 0) {
-  initializeApp(appOptions);
-}
 
 interface Location {
   lat: number;

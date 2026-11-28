@@ -8,11 +8,11 @@
  */
 
 import { setGlobalOptions } from "firebase-functions";
-import { onUserCreatedFunction } from "./user/on_user_created_function";
-import { requestRideFunction } from "./rides/request_ride_function";
+import { onUserCreatedFunction } from "./users/on_user_created";
+import { requestRideFunction } from "./rides/request_ride";
 // eslint-disable-next-line max-len
-import { findAvailableDriverFunction } from "./rides/find_available_driver_function";
-import { onRideCompletedFunction } from "./rides/on_ride_completed";
+import { findAvailableDriverFunction } from "./rides/matching";
+import { onRideCompletedFunction } from "./rides/save_trip_history";
 // import {onRequest} from "firebase-functions/https";
 // import * as logger from "firebase-functions/logger";
 

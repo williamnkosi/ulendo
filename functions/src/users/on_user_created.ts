@@ -1,12 +1,9 @@
-import { getApps, initializeApp } from "firebase-admin/app";
+import "../config/firebase";
 import { UserRecord } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import * as functions from "firebase-functions/v1";
 import * as logger from "firebase-functions/logger";
 
-if (getApps().length === 0) {
-  initializeApp();
-}
 
 const db = getFirestore();
 

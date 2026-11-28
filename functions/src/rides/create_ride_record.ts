@@ -1,4 +1,4 @@
-import { calculateGeohash } from "./calculate-geohash";
+import { calculateGeohash } from "../shared/calculate_geohash";
 
 interface LocationData {
   lat: number;
