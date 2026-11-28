@@ -3,7 +3,7 @@ import { getDatabase } from "firebase-admin/database";
 import { getFirestore } from "firebase-admin/firestore";
 import * as functions from "firebase-functions/v1";
 import * as logger from "firebase-functions/logger";
-import { RideData, RideStatusEnum } from "../types";
+import { RideData, RideStatusEnum } from "../types/legacy";
 
 const appOptions: AppOptions = {
   databaseURL: "https://ulendo-dev-default-rtdb.firebaseio.com",

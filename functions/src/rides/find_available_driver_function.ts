@@ -12,7 +12,7 @@ import {
   DriverNotification,
   DriverStatusEnum,
   RideStatusEnum,
-} from "../types";
+} from "../types/legacy";
 import { calculateGeohash } from "../utils/calculate-geohash";
 
 const appOptions: AppOptions = {
