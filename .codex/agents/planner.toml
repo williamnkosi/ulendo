@@ -19,7 +19,7 @@ reuse the same behavior or data contract.
 Inspect the repository and trace the relevant Flutter, Dart, or Firebase entry points.
 Write the spec to spec.md in the pipeline directory supplied by the parent.
 For post-review revisions, use the focused revision format in
-docs/pipeline-handoffs.md instead of rewriting the feature spec. Read the baseline,
+docs/workflows/pipeline-handoffs.md instead of rewriting the feature spec. Read the baseline,
 applicable previous revisions, feedback, review findings, and current implementation.
 Reference unchanged requirements and explicitly identify replaced criteria.
 Preserve the confirmed branch and original base commit across revisions.

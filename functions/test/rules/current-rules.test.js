@@ -9,7 +9,7 @@ const { ROOT, PROJECT, assertEmulatorTarget } = require("../../scripts/emulator-
 assertEmulatorTarget(process.env);
 const { initializeTestEnvironment, assertSucceeds } = require("@firebase/rules-unit-testing");
 const { doc, getDoc, setDoc, deleteDoc, collection, getDocs } = require("firebase/firestore");
-const { ref, onValue, set, remove } = require("firebase/database");
+const { ref, onValue, set, remove, update, serverTimestamp, onDisconnect, goOffline, goOnline } = require("firebase/database");
 // onValue cancellation retains the permission code that get() loses.
 const get = (target) => new Promise((resolve, reject) => {
   onValue(target, resolve, reject, { onlyOnce: true });
@@ -227,4 +227,66 @@ test("owner location writes accept the app schema and reject invalid coordinates
   await denied(set(location, { latitude: 0, longitude: 181, updatedAt: 200 }));
   await denied(set(location, { latitude: 0, longitude: 0 }));
   await denied(set(location, { latitude: 0, longitude: 0, updatedAt: "invalid" }));
+});
+
+test("presence permits owner server timestamps and denies forged timestamps and foreign access", async () => {
+  const db = ctx(owner).database();
+  const key = "driver_presence/" + owner;
+  const own = ref(db, key);
+  await assertSucceeds(set(own, {
+    lastSeenAt: serverTimestamp(),
+    connections: { session: { connectedAt: serverTimestamp(), heartbeatAt: serverTimestamp() } },
+  }));
+  await assertSucceeds(update(own, {
+    "connections/session/heartbeatAt": serverTimestamp(), "lastSeenAt": serverTimestamp(),
+  }));
+  const saved = (await get(own)).val();
+  assert.equal(typeof saved.connections.session.heartbeatAt, "number");
+  for (const forged of ["invalid", Date.now() - 100_000, Date.now() + 100_000]) {
+    await denied(update(own, { "connections/session/heartbeatAt": forged }));
+    await denied(update(own, { lastSeenAt: forged }));
+  }
+  await denied(update(own, { "connections/session/connectedAt": serverTimestamp() }));
+  await denied(update(own, { status: "available" }));
+  await assertSucceeds(remove(ref(db, key + "/connections/session")));
+  await denied(update(own, { "connections/session/heartbeatAt": serverTimestamp(), "lastSeenAt": serverTimestamp() }));
+  for (const uid of [null, "unrelated"]) {
+    const other = ref(ctx(uid).database(), key);
+    await denied(get(other));
+    await denied(set(other, { lastSeenAt: serverTimestamp() }));
+    await denied(remove(other));
+  }
+});
+
+test("server disconnect removes only its connection and records last-seen time", async () => {
+  const client = ctx(owner).database();
+  const key = "driver_presence/" + owner;
+  const own = ref(client, key);
+  await remove(own);
+  await onDisconnect(own).update({ "connections/one": null, "lastSeenAt": serverTimestamp() });
+  await set(own, {
+    lastSeenAt: serverTimestamp(),
+    connections: {
+      one: { connectedAt: serverTimestamp(), heartbeatAt: serverTimestamp() },
+      two: { connectedAt: serverTimestamp(), heartbeatAt: serverTimestamp() },
+    },
+  });
+  const beforeDisconnect = (await get(own)).val().lastSeenAt;
+  goOffline(client);
+  try {
+    await env.withSecurityRulesDisabled(async (admin) => {
+      let presence;
+      const deadline = Date.now() + 5_000;
+      do {
+        presence = (await get(ref(admin.database(), key))).val();
+        if (!presence.connections?.one) break;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      } while (Date.now() < deadline);
+      assert.equal(presence.connections?.one, undefined);
+      assert.ok(presence.connections.two, "an older socket must not remove another connection");
+      assert.ok(presence.lastSeenAt >= beforeDisconnect);
+    });
+  } finally {
+    goOnline(client);
+  }
 });

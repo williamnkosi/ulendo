@@ -1,49 +1,94 @@
 import "../config/firebase";
-import { getDatabase } from "firebase-admin/database";
+import { Database, getDatabase } from "firebase-admin/database";
 import { getMessaging } from "firebase-admin/messaging";
 import * as logger from "firebase-functions/logger";
 import { distanceBetween } from "geofire-common";
 import {
   DriverState, DriverStatusEnum, RideData, RideStatusEnum,
 } from "../types/index";
+import {
+  DriverPresence, hasLiveConnection, isRecent, LOCATION_MAX_AGE_MS,
+} from "../drivers/connection_health_helper";
 
-// Choose the closest available, unassigned driver for the happy path.
+interface MatchingState {
+  drivers?: Record<string, DriverState>;
+  active_rides?: Record<string, RideData>;
+  driver_presence?: Record<string, DriverPresence>;
+}
+
+// Candidate discovery is advisory. Eligibility and both sides of assignment
+// are committed together so offline commands and competing matches cannot win.
 export async function matchDriver(
   ride: RideData,
+  db: Database = getDatabase(),
 ): Promise<RideStatusEnum.REQUESTED | RideStatusEnum.OFFERED> {
-  const db = getDatabase();
   const snapshot = await db.ref("drivers")
     .orderByChild("status").equalTo(DriverStatusEnum.AVAILABLE).get();
-  const drivers = (snapshot.val() || {}) as Record<string, DriverState>;
-  let selected: { id: string; state: DriverState } | undefined;
-  let nearest = Infinity;
-  for (const [id, state] of Object.entries(drivers)) {
-    const location = state.location;
-    if (id === ride.riderId || state.activeRideId || !location ||
-      !Number.isFinite(location.latitude) ||
-      !Number.isFinite(location.longitude) ||
-      Math.abs(location.latitude) > 90 ||
-      Math.abs(location.longitude) > 180) continue;
-    const distance = distanceBetween(
-      [ride.pickup.latitude, ride.pickup.longitude],
-      [location.latitude, location.longitude],
-    );
-    if (distance < nearest) {
-      nearest = distance;
-      selected = { id, state };
+  const candidates = Object.keys(snapshot.val() || {}).sort();
+  if (candidates.length === 0) return RideStatusEnum.REQUESTED;
+  let selectedId: string | undefined;
+  const result = await db.ref().transaction((current: MatchingState | null) => {
+    selectedId = undefined; // The SDK may rerun this callback after a conflict.
+    // Return unchanged data, including an initial uncached null, to compare
+    // against server state before deciding that the ride/driver is missing.
+    if (!current) return current;
+    const live = current.active_rides?.[ride.rideId];
+    if (!live || live.riderId !== ride.riderId || live.driverId ||
+      live.status !== RideStatusEnum.REQUESTED) return current;
+    let nearest = Infinity;
+    const now = Date.now();
+    for (const id of candidates) {
+      const state = current.drivers?.[id];
+      const location = state?.location;
+      if (!state || state.status !== DriverStatusEnum.AVAILABLE ||
+        id === live.riderId || state.activeRideId || !location ||
+        !hasLiveConnection(current.driver_presence?.[id], now) ||
+        !isRecent(location.updatedAt, now, LOCATION_MAX_AGE_MS) ||
+        !Number.isFinite(location.latitude) ||
+        !Number.isFinite(location.longitude) ||
+        Math.abs(location.latitude) > 90 ||
+        Math.abs(location.longitude) > 180) continue;
+      const distance = distanceBetween(
+        [live.pickup.latitude, live.pickup.longitude],
+        [location.latitude, location.longitude],
+      );
+      if (distance < nearest) {
+        nearest = distance;
+        selectedId = id;
+      }
     }
+    if (!selectedId) return current;
+    return {
+      ...current,
+      drivers: {
+        ...current.drivers,
+        [selectedId]: {
+          ...current.drivers?.[selectedId],
+          status: DriverStatusEnum.OFFERED, activeRideId: ride.rideId,
+        },
+      },
+      active_rides: {
+        ...current.active_rides,
+        [ride.rideId]: {
+          ...live, driverId: selectedId, status: RideStatusEnum.OFFERED,
+        },
+      },
+    };
+  }, undefined, false);
+  const committed = result.snapshot.val() as MatchingState | null;
+  const offered = committed?.active_rides?.[ride.rideId];
+  if (!result.committed || offered?.status !== RideStatusEnum.OFFERED ||
+    !offered.driverId ||
+    committed?.drivers?.[offered.driverId]?.activeRideId !== ride.rideId) {
+    return RideStatusEnum.REQUESTED;
   }
-  if (!selected) return RideStatusEnum.REQUESTED;
-  await db.ref().update({
-    [`active_rides/${ride.rideId}/driverId`]: selected.id,
-    [`active_rides/${ride.rideId}/status`]: RideStatusEnum.OFFERED,
-    [`drivers/${selected.id}/status`]: DriverStatusEnum.OFFERED,
-    [`drivers/${selected.id}/activeRideId`]: ride.rideId,
-  });
-  if (selected.state.fcmToken) {
+  // Only the callback that actually assigned this ride sends a notification.
+  // FCM is outside the transaction and cannot roll back a committed offer.
+  const token = selectedId && committed?.drivers?.[selectedId]?.fcmToken;
+  if (token) {
     try {
       await getMessaging().send({
-        token: selected.state.fcmToken,
+        token,
         notification: { title: "New ride request", body: ride.pickup.address },
         data: { rideId: ride.rideId },
       });

@@ -22,7 +22,7 @@ async function main() {
   const java = spawnSync("java", ["-version"], { env, encoding: "utf8" });
   const version = (java.stderr + java.stdout).match(/version "(\d+)/);
   if (java.status !== 0 || !version || Number(version[1]) < 21) {
-    throw new Error("Java 21+ is required on PATH; see docs/backend-testing.md");
+    throw new Error("Java 21+ is required on PATH; see docs/testing/backend.md");
   }
   const info = JSON.parse(fs.readFileSync(path.join(cli, "lib/emulator/downloadableEmulatorInfo.json")));
   for (const name of ["firestore", "database"]) {
@@ -53,7 +53,8 @@ async function main() {
   // Run from an artifact directory so CLI/JVM logs cannot escape the project.
   const log = fs.createWriteStream(path.join(artifact, "harness.log"));
   const testCommand = shellQuote(process.execPath) + " --test --test-concurrency=1 " +
-    shellQuote(path.join(ROOT, "functions/test/rules/current-rules.test.js"));
+    shellQuote(path.join(ROOT, "functions/test/rules/current-rules.test.js")) + " " +
+    shellQuote(path.join(ROOT, "functions/test/emulators/driver-reliability.test.js"));
   const code = await supervise(process.execPath, [path.join(cli, "lib/bin/firebase.js"),
     "emulators:exec", "--only", "auth,database,firestore", "--project", PROJECT,
     "--config", path.join(ROOT, "firebase.test.json"), "--non-interactive", testCommand],

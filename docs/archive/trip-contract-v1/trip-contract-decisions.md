@@ -1,5 +1,10 @@
 # Trip contract v1 decisions
 
+> Archived design target and decision evidence. This is not documentation of
+> the current implementation or its runtime test results. Original decisions and
+> examples are preserved; the contract examples remain fixture-test inputs.
+> Start with [current documentation](../../README.md) for implemented behavior.
+
 Status: product-policy decisions approved by the user; implementation, pilot activation and whole-task acceptance remain separate.
 
 Publication base: cb660ca615e9bb04a47cde77de0252bac72b2023; original lineage base: dc0dd83662244ed543eeb5173451c154cdc8cf16. C04 revision run 2026-11-18-c04-contract-02, stable task C04-contract; prior run stopped for required decisions. Documents are uncommitted working-tree publications. No historical measurement timestamps reconstructed.

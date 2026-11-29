@@ -1,6 +1,29 @@
 {
   /* Visit https://firebase.google.com/docs/database/security to learn more about security rules. */
   "rules": {
+    "driver_presence": {
+      "$driverId": {
+        ".read": "auth != null && auth.uid === $driverId",
+        ".write": "auth != null && auth.uid === $driverId",
+        ".validate": "newData.hasChildren(['lastSeenAt'])",
+        "lastSeenAt": {
+          ".validate": "newData.isNumber() && (newData.val() === now || newData.val() === data.val())"
+        },
+        "connections": {
+          "$connectionId": {
+            ".validate": "newData.hasChildren(['connectedAt', 'heartbeatAt'])",
+            "connectedAt": {
+              ".validate": "newData.isNumber() && ((!data.exists() && newData.val() === now) || newData.val() === data.val())"
+            },
+            "heartbeatAt": {
+              ".validate": "newData.isNumber() && (newData.val() === now || newData.val() === data.val())"
+            },
+            "$other": { ".validate": false }
+          }
+        },
+        "$other": { ".validate": false }
+      }
+    },
     "riderState": {
       "$riderId": {
         ".read": "auth != null && auth.uid === $riderId",

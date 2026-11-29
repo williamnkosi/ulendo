@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:driver_app/rides/bloc/ride_management_bloc.dart';
 import 'package:driver_app/rides/data/driver_session_repository.dart';
 import 'package:driver_app/services/location_service.dart';
+import 'package:driver_app/services/driver_presence_service.dart';
 import 'package:driver_app/services/polyline_service.dart';
 import 'package:driver_app/services/ride_management_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,8 @@ import 'package:ulendo_models/models/driver_status.dart';
 import 'package:ulendo_models/models/location.dart';
 import 'package:ulendo_models/models/location_data.dart';
 import 'package:ulendo_models/models/ride_status.dart';
+
+class MockPresence extends Mock implements DriverPresenceService {}
 
 class MockLocation extends Mock implements LocationService {}
 
@@ -34,6 +37,7 @@ ActiveTrip trip(RideStatus status, {String id = 'ride-123'}) => ActiveTrip(
 void main() {
   setUpAll(() => registerFallbackValue(Duration.zero));
   late MockLocation location;
+  late MockPresence presence;
   late MockPolylines polylines;
   late MockCommands commands;
   late MockRepository repository;
@@ -62,6 +66,9 @@ void main() {
 
   setUp(() async {
     location = MockLocation();
+    presence = MockPresence();
+    when(() => presence.start()).thenAnswer((_) async {});
+    when(() => presence.dispose()).thenAnswer((_) async {});
     polylines = MockPolylines();
     commands = MockCommands();
     repository = MockRepository();
@@ -101,6 +108,7 @@ void main() {
       polylineService: polylines,
       rideManagementService: commands,
       sessionRepository: repository,
+      presenceService: presence,
     );
     observed = [];
     bloc.stream.listen(observed.add);
@@ -116,6 +124,7 @@ void main() {
   test('initial state waits for backend instead of assuming offline', () {
     expect(bloc.state, isA<Synchronizing>());
     expect(bloc.canChangeAvailability, isFalse);
+    verify(() => presence.start()).called(1);
   });
 
   for (final status in [DriverStatus.offline, DriverStatus.available]) {
@@ -401,5 +410,19 @@ void main() {
     await flush();
     verifyNever(() => commands.goOffline());
     expect(bloc.state, isA<EnRouteToPickup>());
+  });
+
+  test('presence must be registered before going online', () async {
+    when(() => presence.start()).thenThrow(StateError('Presence unavailable'));
+    await publish(null, status: DriverStatus.offline);
+    bloc.add(const GoOnlineEvent());
+    await flush();
+    expect(bloc.state, isA<RideManagementError>());
+    verifyNever(() => commands.goOnline());
+    verifyNever(
+      () => location.startLocationStreaming(
+        updateInterval: any(named: 'updateInterval'),
+      ),
+    );
   });
 }

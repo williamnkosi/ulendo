@@ -1,5 +1,8 @@
 # Pipeline observability
 
+> Agent-pipeline reference. Use only for an explicitly requested pipeline run;
+> ordinary implementation work does not require these reports or telemetry.
+
 Run from the repository root using Python 3.9+. The parent records measurements;
 specialists provide evidence. No additional agent or external service is required.
 Artifacts remain in the ignored `.pipeline/` directory. Do not store prompts,

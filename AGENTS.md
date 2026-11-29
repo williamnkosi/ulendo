@@ -101,7 +101,7 @@ summary and handoff path; keep detailed evidence in referenced project files.
 
 ### Concise handoffs
 
-Use [the handoff formats](docs/pipeline-handoffs.md) for specialist reports,
+Use [the handoff formats](docs/workflows/pipeline-handoffs.md) for specialist reports,
 combined `changes.md`, `tests.md`, and the review report. Keep results, contracts,
 commits, and unresolved issues in the handoff; put full command output in separate
 project-local logs and reference their exact paths. Do not repeat the spec, input
@@ -163,7 +163,7 @@ findings, incomplete verification, or evidence needed by the next stage.
 
 ### Evaluation and observability
 
-The parent must follow [the telemetry guide](docs/pipeline-observability.md) for
+The parent must follow [the telemetry guide](docs/workflows/pipeline-observability.md) for
 every new pipeline run. Before dispatching the planner, initialize the fresh run
 directory with `scripts/evaluate_pipeline.py init`; this creates `metrics.json`
 and `events.jsonl`. Pass the run ID, stable task ID, directory, and base commit
@@ -247,7 +247,7 @@ The parent gives the planner a file-based input containing the user's feedback,
 relevant review findings, current implementation paths/state, and exact paths to
 the original spec, latest revision spec (if any), and previous review. The planner
 writes a focused correction plan as the new run's `spec.md`, using the revision
-format in docs/pipeline-handoffs.md. Do not rewrite the entire feature spec.
+format in docs/workflows/pipeline-handoffs.md. Do not rewrite the entire feature spec.
 
 The original spec remains the baseline. Each revision references the original
 spec and any still-applicable earlier revisions, explicitly identifies requirements

@@ -1,5 +1,8 @@
 # Pipeline handoff formats
 
+> Agent-pipeline reference. Use only for an explicitly requested pipeline run;
+> ordinary implementation work does not require these reports or telemetry.
+
 Handoffs report results for the next stage. Use the sections below; write `None`
 when a section has no entries. Use absolute paths for evidence and source references.
 Keep full stdout/stderr in separate files inside the repository, such as

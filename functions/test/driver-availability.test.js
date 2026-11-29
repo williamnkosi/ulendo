@@ -12,18 +12,28 @@ test("availability commands authorize drivers and preserve location and assignme
   };
   let role = ["driver"];
   const writes = [];
+  let beforeCommit;
+  let uncached = false;
   const original = Module._load;
   Module._load = function(id, ...args) {
     if (id === "firebase-admin/database") {
       return { getDatabase: () => ({ ref(path) {
         assert.equal(path, "drivers/driver-1");
         return {
-          async get() {
-            return { val: () => driver };
-          },
-          async update(value) {
-            writes.push(value);
-            driver = { ...driver, ...value };
+          async transaction(change) {
+            if (uncached) change(null);
+            let next = change(driver);
+            if (beforeCommit) {
+              beforeCommit();
+              beforeCommit = undefined;
+              next = change(driver);
+            }
+            if (next === undefined) {
+              return { committed: false, snapshot: { val: () => driver } };
+            }
+            writes.push({ status: next?.status });
+            driver = next;
+            return { committed: true, snapshot: { val: () => driver } };
           },
         };
       } }) };
@@ -76,6 +86,21 @@ test("availability commands authorize drivers and preserve location and assignme
     driver.location = { latitude: 91, longitude: 0, updatedAt: 100 };
     await assert.rejects(goOnlineFunction.run({}, context), (e) => e.code === "failed-precondition");
     assert.deepEqual(writes, [{ status: "available" }, { status: "offline" }]);
+    for (const fn of [goOnlineFunction, goOfflineFunction]) {
+      driver = { status: "available", location, fcmToken: "token" };
+      beforeCommit = () => {
+        driver = { ...driver, status: "offered", activeRideId: "race-winner" };
+      };
+      await assert.rejects(fn.run({}, context), (e) => e.code === "failed-precondition");
+      assert.equal(driver.status, "offered");
+      assert.equal(driver.activeRideId, "race-winner");
+      assert.equal(writes.length, 2, "a retried availability command must not overwrite an assignment");
+    }
+    driver = { status: "offline", location, customMetadata: { retained: true } };
+    uncached = true;
+    await goOnlineFunction.run({}, context);
+    assert.equal(driver.status, "available");
+    assert.deepEqual(driver.customMetadata, { retained: true });
   } finally {
     Module._load = original;
   }
