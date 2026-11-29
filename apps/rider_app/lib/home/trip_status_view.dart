@@ -100,6 +100,16 @@ class TripStatusView extends StatelessWidget {
           Text(title, style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 12),
           Text(message),
+          if (state case TripError(canRetryTracking: true))
+            Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: ElevatedButton(
+                onPressed: () => context.read<TripManagementBloc>().add(
+                  const RetryTripTrackingEvent(),
+                ),
+                child: const Text('Retry ride update'),
+              ),
+            ),
           if (state case TripError(canRetryOutcome: true))
             Padding(
               padding: const EdgeInsets.only(top: 24),

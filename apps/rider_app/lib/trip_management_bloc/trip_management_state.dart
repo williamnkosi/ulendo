@@ -32,6 +32,7 @@ sealed class TripManagementState with _$TripManagementState {
   const factory TripManagementState.error({
     required String message,
     @Default(false) bool canRetryOutcome,
+    @Default(false) bool canRetryTracking,
     String? rideId,
     ActiveTrip? trip,
   }) = TripError;

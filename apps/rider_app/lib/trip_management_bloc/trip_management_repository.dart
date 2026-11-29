@@ -20,6 +20,9 @@ abstract class TripManagementRepository extends Equatable {
   /// Completion must be confirmed by the backend's saved history record.
   Future<ActiveTrip> getCompletedTrip({required String rideId});
   Future<ActiveTrip> getEndedTrip({required String rideId});
+
+  /// Reads the current ride for recovery, including a still-active phase.
+  Future<ActiveTrip> getTrip({required String rideId});
   Future<void> cancelTrip({required String rideId});
 
   /// Request a new trip
@@ -68,6 +71,17 @@ class TripManagementRepositoryImpl extends TripManagementRepository {
 
   @override
   Future<ActiveTrip> getEndedTrip({required String rideId}) async {
+    final trip = await getTrip(rideId: rideId);
+    if (trip.status != RideStatus.cancelled &&
+        trip.status != RideStatus.expired &&
+        trip.status != RideStatus.declined) {
+      throw const FormatException('Ride outcome is not confirmed');
+    }
+    return trip;
+  }
+
+  @override
+  Future<ActiveTrip> getTrip({required String rideId}) async {
     if (!RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(rideId)) {
       throw const FormatException('Invalid ride ID');
     }
@@ -77,12 +91,8 @@ class TripManagementRepositoryImpl extends TripManagementRepository {
         .ref('active_rides/$rideId')
         .get();
     final trip = ActiveTrip.fromWire(snapshot.value);
-    if (trip.rideId != rideId ||
-        trip.riderId != uid ||
-        (trip.status != RideStatus.cancelled &&
-            trip.status != RideStatus.expired &&
-            trip.status != RideStatus.declined)) {
-      throw const FormatException('Ride outcome is not confirmed');
+    if (trip.rideId != rideId || trip.riderId != uid) {
+      throw const FormatException('Ride does not match this assignment');
     }
     return trip;
   }

@@ -60,6 +60,30 @@ void main() {
     );
   });
 
+  test(
+    'reconciliation reads an active phase while retaining ownership checks',
+    () async {
+      final snapshot = MockSnapshot();
+      when(() => reference.get()).thenAnswer((_) async => snapshot);
+      when(() => snapshot.value).thenReturn(record());
+      expect(
+        (await repository.getTrip(rideId: 'ride-123')).status,
+        RideStatus.accepted,
+      );
+      for (final invalid in [
+        {...record(), 'riderId': 'another-rider'},
+        {...record(), 'rideId': 'another-ride'},
+        null,
+      ]) {
+        when(() => snapshot.value).thenReturn(invalid);
+        await expectLater(
+          repository.getTrip(rideId: 'ride-123'),
+          throwsFormatException,
+        );
+      }
+    },
+  );
+
   for (final status in ['cancelled', 'expired']) {
     test('loads the confirmed $status outcome after pointer removal', () async {
       final snapshot = MockSnapshot();

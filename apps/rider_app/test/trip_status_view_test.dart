@@ -366,6 +366,78 @@ void main() {
   );
 
   testWidgets(
+    'acknowledgement timeout retries tracking without another request',
+    (tester) async {
+      dotenv.loadFromString(envString: 'GOOGLE_PLACES_API_KEY=test');
+      final repository = MockTrips();
+      final pointers = StreamController<String?>();
+      final initialSnapshots = StreamController<ActiveTrip?>();
+      final retriedSnapshots = StreamController<ActiveTrip?>();
+      when(() => repository.watchActiveRideId())
+          .thenAnswer((_) => pointers.stream);
+      when(() => repository.watchTrip(rideId: 'ride-123'))
+          .thenAnswer((_) => initialSnapshots.stream);
+      final requested = trip(RideStatus.requested);
+      when(
+        () => repository.requestTrip(
+          pickup: requested.pickup,
+          dropoff: requested.dropoff,
+        ),
+      ).thenAnswer(
+        (_) async => const RideRequestResult(
+          rideId: 'ride-123',
+          status: RideStatus.offered,
+        ),
+      );
+      final bloc = TripManagementBloc(repository: repository);
+      addTearDown(() async {
+        await bloc.close();
+        await pointers.close();
+        await initialSnapshots.close();
+        await retriedSnapshots.close();
+        dotenv.clean();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BlocProvider.value(value: bloc, child: const RideRequestPage()),
+        ),
+      );
+      bloc.add(
+        RequestTripEvent(pickup: requested.pickup, dropoff: requested.dropoff),
+      );
+      await tester.pump();
+      expect(find.text('Loading your ride'), findsOneWidget);
+      expect(bloc.state.activeTrip, isNull);
+      await tester.pump(const Duration(seconds: 16));
+      await tester.pumpAndSettle();
+      expect(find.text('Retry ride update'), findsOneWidget);
+      expect(find.text('Search Rides'), findsNothing);
+      // Even a direct repeated request event cannot create another ride.
+      bloc.add(
+        RequestTripEvent(pickup: requested.pickup, dropoff: requested.dropoff),
+      );
+      await tester.pump();
+      when(() => repository.watchTrip(rideId: 'ride-123'))
+          .thenAnswer((_) => retriedSnapshots.stream);
+      await tester.tap(find.text('Retry ride update'));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(Duration.zero);
+      });
+      retriedSnapshots.add(trip(RideStatus.accepted));
+      await tester.pumpAndSettle();
+      expect(find.text('Driver on the way'), findsOneWidget);
+      verify(
+        () => repository.requestTrip(
+          pickup: requested.pickup,
+          dropoff: requested.dropoff,
+        ),
+      ).called(1);
+      verify(() => repository.watchTrip(rideId: 'ride-123')).called(2);
+    },
+  );
+
+  testWidgets(
     'request screen recovers failed completion lookup through retry and home',
     (tester) async {
       dotenv.loadFromString(envString: 'GOOGLE_PLACES_API_KEY=test');
@@ -412,7 +484,7 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.text('Requesting your ride'), findsOneWidget);
+      expect(find.text('Loading your ride'), findsOneWidget);
       pointers.add('ride-123');
       await tester.pump();
       expect(find.text('Loading your ride'), findsOneWidget);
