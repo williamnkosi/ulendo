@@ -5,6 +5,7 @@ const Module = require("node:module");
 
 test("availability commands authorize drivers and preserve location and assignments", async () => {
   let driver = {
+    identification: { name: "Jane Banda", vehicleMake: "Toyota", vehicleModel: "Corolla", vehicleColor: "Silver", plate: "ABC 123" },
     status: "offline",
     location: { latitude: 0, longitude: 0, updatedAt: 100 },
     fcmToken: "token",
@@ -81,13 +82,18 @@ test("availability commands authorize drivers and preserve location and assignme
       await assert.rejects(fn.run({}, context), (e) => e.code === "failed-precondition");
     }
     delete driver.activeRideId;
+    const identification = driver.identification;
+    delete driver.identification;
+    await assert.rejects(goOnlineFunction.run({}, context),
+      (e) => e.code === "failed-precondition" && e.message.includes("vehicle details"));
+    driver.identification = identification;
     driver.location = undefined;
     await assert.rejects(goOnlineFunction.run({}, context), (e) => e.code === "failed-precondition");
     driver.location = { latitude: 91, longitude: 0, updatedAt: 100 };
     await assert.rejects(goOnlineFunction.run({}, context), (e) => e.code === "failed-precondition");
     assert.deepEqual(writes, [{ status: "available" }, { status: "offline" }]);
     for (const fn of [goOnlineFunction, goOfflineFunction]) {
-      driver = { status: "available", location, fcmToken: "token" };
+      driver = { status: "available", location, fcmToken: "token", identification };
       beforeCommit = () => {
         driver = { ...driver, status: "offered", activeRideId: "race-winner" };
       };
@@ -96,7 +102,7 @@ test("availability commands authorize drivers and preserve location and assignme
       assert.equal(driver.activeRideId, "race-winner");
       assert.equal(writes.length, 2, "a retried availability command must not overwrite an assignment");
     }
-    driver = { status: "offline", location, customMetadata: { retained: true } };
+    driver = { status: "offline", location, identification, customMetadata: { retained: true } };
     uncached = true;
     await goOnlineFunction.run({}, context);
     assert.equal(driver.status, "available");

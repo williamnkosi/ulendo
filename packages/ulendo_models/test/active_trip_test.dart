@@ -12,6 +12,45 @@ Map<String, Object?> snapshot({String status = 'accepted'}) => {
 };
 
 void main() {
+  final details = {
+    'driverId': 'driver-123',
+    'name': 'Jane Banda',
+    'vehicleMake': 'Toyota',
+    'vehicleModel': 'Corolla',
+    'vehicleColor': 'Silver',
+    'plate': 'ABC 123',
+  };
+
+  test('decodes identification only for the assigned driver', () {
+    final trip = ActiveTrip.fromWire({...snapshot(), 'driverDetails': details});
+    expect(trip.driverDetails?.name, 'Jane Banda');
+    expect(trip.driverDetails?.plate, 'ABC 123');
+    expect(
+      trip.copyWith(status: RideStatus.arrived).driverDetails,
+      trip.driverDetails,
+    );
+  });
+
+  for (final invalid in [
+    {...details, 'driverId': 'another-driver'},
+    {...details, 'plate': ''},
+    {...details, 'vehicleModel': null},
+    {...details, 'name': 42},
+    'invalid',
+  ]) {
+    test(
+      'invalid optional identification preserves trip tracking: $invalid',
+      () {
+        final trip = ActiveTrip.fromWire({
+          ...snapshot(),
+          'driverDetails': invalid,
+        });
+        expect(trip.driverDetails, isNull);
+        expect(trip.status, RideStatus.accepted);
+      },
+    );
+  }
+
   test('decodes the complete backend trip without changing location JSON', () {
     final trip = ActiveTrip.fromWire(snapshot());
     expect(trip.rideId, 'ride-123');

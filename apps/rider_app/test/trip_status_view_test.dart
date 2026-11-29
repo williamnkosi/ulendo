@@ -81,6 +81,58 @@ void main() {
   );
 
   for (final status in [
+    RideStatus.accepted,
+    RideStatus.arrived,
+    RideStatus.inProgress,
+  ]) {
+    testWidgets('$status identifies the arriving driver and vehicle', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TripStatusView(
+              state: TripManagementState.fromTrip(
+                trip(status).copyWith(
+                  driverDetails: const DriverDetails(
+                    driverId: 'driver',
+                    name: 'Jane Banda',
+                    vehicleMake: 'Toyota',
+                    vehicleModel: 'Corolla',
+                    vehicleColor: 'Silver',
+                    plate: 'ABC 123',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Jane Banda'), findsOneWidget);
+      expect(find.text('Silver Toyota Corolla'), findsOneWidget);
+      expect(find.text('Plate: ABC 123'), findsOneWidget);
+    });
+  }
+
+  testWidgets('legacy trips explain unavailable identification', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TripStatusView(
+            state: TripManagementState.fromTrip(trip(RideStatus.accepted)),
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.text('Driver and vehicle details unavailable.'),
+      findsOneWidget,
+    );
+  });
+
+  for (final status in [
     RideStatus.cancelled,
     RideStatus.expired,
     RideStatus.declined,

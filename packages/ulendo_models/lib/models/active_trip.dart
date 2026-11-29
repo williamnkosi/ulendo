@@ -15,6 +15,7 @@ abstract class ActiveTrip with _$ActiveTrip {
     required Location pickup,
     required Location dropoff,
     String? driverId,
+    DriverDetails? driverDetails,
     DriverLocation? driverLocation,
   }) = _ActiveTrip;
 
@@ -47,8 +48,51 @@ abstract class ActiveTrip with _$ActiveTrip {
       pickup: _rideLocation(data['pickup']),
       dropoff: _rideLocation(data['dropoff']),
       driverId: driverId,
+      driverDetails: DriverDetails.forDriver(data['driverDetails'], driverId),
       driverLocation: driverLocation,
     );
+  }
+}
+
+/// Identification snapshot supplied by the backend for this assigned driver.
+@freezed
+abstract class DriverDetails with _$DriverDetails {
+  const factory DriverDetails({
+    required String driverId,
+    required String name,
+    required String vehicleMake,
+    required String vehicleModel,
+    required String vehicleColor,
+    required String plate,
+  }) = _DriverDetails;
+
+  /// Optional identification must never prevent recovery of the trip itself.
+  static DriverDetails? forDriver(Object? value, String? driverId) {
+    if (value == null || driverId == null) return null;
+    try {
+      final data = _record(value, 'driver details');
+      if (data['driverId'] != driverId) return null;
+      String field(String key, int maxLength) {
+        final text = data[key];
+        if (text is! String ||
+            text.trim().isEmpty ||
+            text.trim().length > maxLength) {
+          throw const FormatException('Invalid driver details');
+        }
+        return text.trim();
+      }
+
+      return DriverDetails(
+        driverId: driverId,
+        name: field('name', 100),
+        vehicleMake: field('vehicleMake', 50),
+        vehicleModel: field('vehicleModel', 50),
+        vehicleColor: field('vehicleColor', 50),
+        plate: field('plate', 20),
+      );
+    } on FormatException {
+      return null;
+    }
   }
 }
 

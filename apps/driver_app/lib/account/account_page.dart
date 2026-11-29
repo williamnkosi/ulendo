@@ -5,6 +5,8 @@ import 'package:ulendo_core/auth/auth_bloc.dart';
 import 'package:ulendo_core/auth/auth_event.dart';
 import 'package:ulendo_core/auth/auth_state.dart';
 
+import 'driver_details_page.dart';
+
 class DriverAccountPage extends StatefulWidget {
   const DriverAccountPage({super.key});
 
@@ -31,27 +33,42 @@ class _DriverAccountPageState extends State<DriverAccountPage> {
           actions: _signingOut ? [] : const [LocationTrackingToggle()],
         ),
         body: Center(
-          child: ElevatedButton(
-            onPressed: _signingOut
-                ? null
-                : () {
-                    setState(() => _signingOut = true);
-                    context.read<AuthBloc>().add(SignOutRequested());
-                  },
-            child: _signingOut
-                ? const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ElevatedButton(
+                onPressed: _signingOut
+                    ? null
+                    : () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const DriverDetailsPage(),
+                        ),
                       ),
-                      SizedBox(width: 12),
-                      Text('Signing out…'),
-                    ],
-                  )
-                : const Text('Sign Out'),
+                child: const Text('Driver and vehicle details'),
+              ),
+              ElevatedButton(
+                onPressed: _signingOut
+                    ? null
+                    : () {
+                        setState(() => _signingOut = true);
+                        context.read<AuthBloc>().add(SignOutRequested());
+                      },
+                child: _signingOut
+                    ? const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          SizedBox(width: 12),
+                          Text('Signing out…'),
+                        ],
+                      )
+                    : const Text('Sign Out'),
+              ),
+            ],
           ),
         ),
       ),

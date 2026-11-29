@@ -1,4 +1,5 @@
 import { DriverLocation, RideLocation } from "./location";
+import { DriverDetails } from "./driver";
 
 export enum RideStatusEnum {
   REQUESTED = "requested",
@@ -18,6 +19,7 @@ export interface RideData {
   riderId: string;
   /** Absent until a driver is offered the ride. */
   driverId?: string;
+  driverDetails?: DriverDetails;
   /** Latest live position published by the assigned driver. */
   driverLocation?: DriverLocation;
   status: RideStatusEnum;

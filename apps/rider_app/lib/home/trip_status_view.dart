@@ -111,6 +111,41 @@ class TripStatusView extends StatelessWidget {
               ),
             ),
           if (trip != null && state is! TripEnded) ...[
+            if ([
+              RideStatus.accepted,
+              RideStatus.arrived,
+              RideStatus.inProgress,
+              RideStatus.completed,
+            ].contains(trip.status)) ...[
+              const SizedBox(height: 24),
+              if (trip.driverDetails case final details?)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Your driver',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(details.name),
+                        Text(
+                          '${details.vehicleColor} ${details.vehicleMake} ${details.vehicleModel}',
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Plate: ${details.plate}',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                const Text('Driver and vehicle details unavailable.'),
+            ],
             const SizedBox(height: 24),
             SizedBox(
               height: 280,

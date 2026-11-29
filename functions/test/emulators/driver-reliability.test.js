@@ -26,6 +26,7 @@ const ride = (id = "ride-one", riderId = "rider-one") => ({
   dropoff: { latitude: 1, longitude: 1, address: "Dropoff" },
 });
 const driver = (latitude) => ({
+  identification: { name: "Jane Banda", vehicleMake: "Toyota", vehicleModel: "Corolla", vehicleColor: "Silver", plate: "ABC 123" },
   status: "available", location: { latitude, longitude: 0, updatedAt: Date.now() },
   geohash: "synthetic", metadata: { retained: true },
 });
@@ -182,6 +183,18 @@ test("grace cleanup preserves active trips and a concurrent healthy reconnect", 
 
 const { cancelRide, expireRideOffers } = require("../../lib/rides/end_ride_helper");
 const { transitionRide } = require("../../lib/rides/transition_ride_helper");
+
+test("matching snapshots only public driver identification and keeps it stable", async () => {
+  await db.ref("drivers/near/identification/privatePhone").set("not-for-riders");
+  await matchDriver(ride(), matchingDb);
+  const original = (await state()).active_rides["ride-one"].driverDetails;
+  assert.deepEqual(original, {
+    driverId: "near", name: "Jane Banda", vehicleMake: "Toyota", vehicleModel: "Corolla",
+    vehicleColor: "Silver", plate: "ABC 123",
+  });
+  await db.ref("drivers/near/identification/plate").set("NEW 456");
+  assert.deepEqual((await state()).active_rides["ride-one"].driverDetails, original);
+});
 
 test("unmatched searches expire, release the rider, and cannot be matched later", async () => {
   await db.ref("active_rides/ride-one/createdAt").set(Date.now() - 60_001);

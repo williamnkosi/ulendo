@@ -3,7 +3,7 @@ import { Database, getDatabase } from "firebase-admin/database";
 import { getFirestore } from "firebase-admin/firestore";
 import { https } from "firebase-functions/v1";
 import {
-  DriverAvailabilityResponse, DriverState, DriverStatusEnum,
+  DriverAvailabilityResponse, DriverState, DriverStatusEnum, driverDetails,
 } from "../types/index";
 
 export async function setDriverAvailability(
@@ -37,6 +37,11 @@ export async function setDriverAvailability(
       // The first SDK callback can be null before server data is cached.
       // Comparing that null with the server lets the SDK retry with real data.
       if (driver === null) return null;
+      if (!driverDetails(driverId, driver.identification)) {
+        rejection = "Add your driver and vehicle details in Account " +
+          "before going online.";
+        return;
+      }
       const location = driver.location;
       if (!location || typeof location.latitude !== "number" ||
         !Number.isFinite(location.latitude) ||
