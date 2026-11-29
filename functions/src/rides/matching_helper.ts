@@ -12,6 +12,7 @@ import {
 import { OFFER_DURATION_MS, searchExpired } from "./end_ride_helper";
 
 interface MatchingState {
+  driver_approvals?: Record<string, boolean>;
   drivers?: Record<string, DriverState>;
   active_rides?: Record<string, RideData>;
   driver_presence?: Record<string, DriverPresence>;
@@ -42,7 +43,8 @@ export async function matchDriver(
     for (const id of candidates) {
       const state = current.drivers?.[id];
       const location = state?.location;
-      if (!state || state.status !== DriverStatusEnum.AVAILABLE ||
+      if (current.driver_approvals?.[id] !== true ||
+        !state || state.status !== DriverStatusEnum.AVAILABLE ||
         !driverDetails(id, state.identification) ||
         id === live.riderId || state.activeRideId || !location ||
         !hasLiveConnection(current.driver_presence?.[id], now) ||

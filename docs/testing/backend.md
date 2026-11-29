@@ -58,8 +58,8 @@ permission restrictions or missing prerequisites are blocked checks, not passes.
 Auth, RTDB, and Firestore emulators start; the Functions emulator does not.
 Auth claims in rule tests are synthetic. These tests do not establish real mobile
 sign-in, FCM delivery, Cloud Scheduler execution, device background behavior, or
-load capacity. Existing broad driver status/pointer writes remain a known rules
-limitation rather than evidence of authorization hardening.
+load capacity. Driver rules now preserve backend-owned status/pointers and deny
+client approval writes. Matching requires the separate Admin-only approval record.
 
 ## Isolation and evidence
 

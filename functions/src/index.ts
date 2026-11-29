@@ -1,4 +1,5 @@
 export { onUserCreatedFunction } from "./users/on_user_created_trigger";
+export { registerDriverFunction } from "./users/register_driver_callable";
 export { requestRideFunction } from "./rides/request_ride_callable";
 export { cancelRideFunction } from "./rides/cancel_ride_callable";
 export { declineRideFunction } from "./rides/decline_ride_callable";

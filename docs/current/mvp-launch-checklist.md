@@ -15,13 +15,13 @@ checks do not establish launch readiness or locked-screen tracking reliability.
   earnings dashboard for this MVP.
 
 - [ ] **Enforce approved-driver eligibility on the backend.**
-  Going online checks the driver role, but
-  [database.rules.json](../../database.rules.json) still permits an owner to
-  write their driver record, including availability, directly. Matching does
-  not independently check approval. Restrict lifecycle writes to backend
-  operations and ensure only approved drivers can receive offers. Keep manual
-  approval for the controlled pilot. Verify an unapproved account cannot bypass
-  eligibility by writing availability or assignment fields directly.
+  Implemented locally: protected profile fields, backend-owned driver lifecycle
+  state, and server-controlled approval checks for going online and matching.
+  Current signup policy automatically grants the driver role and approval
+  through backend enrollment; manual review is not required. Deploy and verify
+  that direct availability/assignment writes cannot bypass eligibility, revoked
+  drivers cannot self-enroll again, and driver signup completes with both role
+  and approval before closing this item.
 
 - [ ] **Define and display the MVP fare and payment arrangement.**
   Deferred rider work: the trip screen currently displays neither a fare nor a
@@ -53,6 +53,27 @@ checks do not establish launch readiness or locked-screen tracking reliability.
   behavior, notification cleanup, and permission/tracking recovery. Record the
   deployed revision, environment, devices, results, and unresolved failures
   before closing this item. Repository commits alone do not prove deployment.
+
+## Deferred driver onboarding work
+
+- [ ] **Show driver approval requirements during signup.**
+  Current policy grants approval and the driver role automatically on driver
+  signup. If manual review is introduced later, a driver signing up must be told
+  what approval requires before going online or receiving rides. Present the requirements, steps to complete them, and how
+  to submit information or contact the reviewing operator. Agree on the exact
+  identity, vehicle, and document requirements before implementation; this item
+  does not select a verification policy or require automated document uploads.
+
+  Show pending approval after signup, distinguish missing requirements from an
+  application awaiting review, and explain the next step if approval is refused
+  or revoked. Keep requirements and approval status accessible from Account.
+  Approval must remain server-controlled; signup must not grant eligibility.
+  The current automatic enrollment and operator override process is documented in
+  [driver-approval.md](../driver-approval.md).
+
+  Verify that a new driver sees the requirements and next steps, remains unable
+  to go online while unapproved, and can proceed after operator approval.
+  Preserve onboarding and approval state across app restarts.
 
 ## Deferred device verification
 

@@ -1,6 +1,10 @@
 {
   /* Visit https://firebase.google.com/docs/database/security to learn more about security rules. */
   "rules": {
+    "driver_approvals": {
+      ".read": false,
+      ".write": false
+    },
     "driver_presence": {
       "$driverId": {
         ".read": "auth != null && auth.uid === $driverId",
@@ -45,9 +49,15 @@
     "drivers": {
       ".indexOn": ["status"],
       "$driverId": {
-        // Allow drivers to read/write their own data
+        // Whole-record token cleanup must preserve backend-owned fields.
         ".read": "auth != null && auth.uid === $driverId",
-        ".write": "auth != null && auth.uid === $driverId",
+        ".write": "auth != null && auth.uid === $driverId && newData.exists() && newData.child('status').val() === data.child('status').val() && newData.child('activeRideId').val() === data.child('activeRideId').val()",
+        "status": { ".validate": "newData.val() === data.val()" },
+        "activeRideId": { ".validate": "newData.val() === data.val()" },
+        "geohash": { ".validate": "newData.isString() && newData.val().length <= 32" },
+        "fcmToken": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 4096" },
+        "fcmTokenUpdatedAt": { ".validate": "newData.isNumber() && (newData.val() === now || newData.val() === data.val())" },
+        "$other": { ".validate": false },
         "identification": {
           ".validate": "newData.hasChildren(['name', 'vehicleMake', 'vehicleModel', 'vehicleColor', 'plate'])",
           "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100" },

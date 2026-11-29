@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:ulendo_core/auth/auth_repository.dart';
 import 'package:ulendo_core/messaging/fcm_service.dart';
@@ -10,12 +13,63 @@ class DriverAuthRepository extends AuthRepository {
     required RideManagementService commands,
     required FCMService notifications,
     FirebaseAuth? firebaseAuth,
+    FirebaseFunctions? functions,
   }) : _commands = commands,
        _notifications = notifications,
+       _functions = functions,
        super(firebaseAuth: firebaseAuth);
 
   final RideManagementService _commands;
   final FCMService _notifications;
+  final FirebaseFunctions? _functions;
+  Completer<void>? _signupReady;
+
+  @override
+  Stream<User?> get authStateChanges => super.authStateChanges.asyncMap((
+    user,
+  ) async {
+    final signup = _signupReady;
+    if (signup != null) await signup.future;
+    return user != null && currentUser?.uid == user.uid ? currentUser : null;
+  });
+
+  @override
+  Future<UserCredential> signUpWithEmailAndPassword({
+    required String email,
+    required String password,
+  }) => _enroll(
+    () => super.signUpWithEmailAndPassword(email: email, password: password),
+  );
+
+  // Also resumes enrollment if signup created Auth but lost the backend reply.
+  @override
+  Future<UserCredential> signInWithEmailAndPassword({
+    required String email,
+    required String password,
+  }) => _enroll(
+    () => super.signInWithEmailAndPassword(email: email, password: password),
+  );
+
+  Future<UserCredential> _enroll(
+    Future<UserCredential> Function() authenticate,
+  ) async {
+    final signup = Completer<void>();
+    _signupReady = signup;
+    try {
+      final credential = await authenticate();
+      await (_functions ?? FirebaseFunctions.instance)
+          .httpsCallable('registerDriverFunction')
+          .call<void>();
+      return credential;
+    } catch (_) {
+      // A failed enrollment must not enter the app as an approved driver.
+      await super.signOut();
+      rethrow;
+    } finally {
+      signup.complete();
+      _signupReady = null;
+    }
+  }
 
   @override
   Future<void> signOut() => _commands.signOutSafely(() async {

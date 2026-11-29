@@ -23,6 +23,7 @@ test("matching revalidates candidates and commits ride and driver together", asy
   const messages = [];
   const reset = () => {
     state = {
+      driver_approvals: { near: true, far: true },
       drivers: { near: available(0), far: available(1) },
       driver_presence: Object.fromEntries(["near", "far"].map((id) => [id, {
         lastSeenAt: Date.now(), connections: { session: { connectedAt: Date.now(), heartbeatAt: Date.now() } },
@@ -103,6 +104,18 @@ test("matching revalidates candidates and commits ride and driver together", asy
       assert.equal(state.drivers.near.activeRideId, invalid.activeRideId);
       assert.equal(messages[0].token, "token-1");
     }
+
+    reset();
+    retry = () => {
+      delete state.driver_approvals.near;
+    };
+    assert.equal(await matchDriver(request(), db), "offered");
+    assert.equal(state.active_rides["ride-1"].driverId, "far", "revocation must survive transaction retries");
+
+    reset();
+    state.driver_approvals = {};
+    assert.equal(await matchDriver(request(), db), "requested");
+    assert.equal(messages.length, 0);
 
     reset();
     retry = () => {

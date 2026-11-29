@@ -33,6 +33,7 @@ const driver = (latitude) => ({
 async function seed(far = true) {
   assertEmulatorTarget(process.env);
   await db.ref().set({
+    driver_approvals: { near: true, far: true },
     drivers: { near: driver(0), ...(far ? { far: driver(1) } : {}) },
     driver_presence: Object.fromEntries(["near", "far"].map((id) => [id, {
       lastSeenAt: Date.now(), connections: { session: { connectedAt: Date.now(), heartbeatAt: Date.now() } },
@@ -62,6 +63,39 @@ after(async () => {
   } finally {
     await Promise.all(apps.map((app) => deleteApp(app)));
   }
+});
+
+test("signup enrollment grants role and authority and respects operator revocation", async () => {
+  const { registerDriverFunction } = require("../../lib/users/register_driver_callable");
+  const context = { auth: { uid: "near", token: { email: "driver@example.test" } } };
+  await db.ref("driver_approvals/near").remove();
+  await firestore.doc("users/near").set({ role: ["rider"], firstName: "Preserved" });
+  try {
+    await registerDriverFunction.run({}, context);
+    await registerDriverFunction.run({}, context);
+    const profile = (await firestore.doc("users/near").get()).data();
+    assert.deepEqual(profile.role, ["rider", "driver"]);
+    assert.equal(profile.firstName, "Preserved");
+    assert.equal(profile.driverApprovalStatus, "approved");
+    assert.equal((await db.ref("driver_approvals/near").get()).val(), true);
+    await db.ref("driver_approvals/near").set(false);
+    await assert.rejects(registerDriverFunction.run({}, context), (e) => e.code === "permission-denied");
+    assert.equal((await db.ref("driver_approvals/near").get()).val(), false);
+    await firestore.doc("users/near").update({ driverApprovalStatus: "revoked" });
+    await assert.rejects(registerDriverFunction.run({}, context), (e) => e.code === "permission-denied");
+  } finally {
+    await firestore.doc("users/near").set({ role: ["driver"] });
+  }
+});
+
+test("approval is required for going online and matching even for legacy available drivers", async () => {
+  await db.ref("driver_approvals").remove();
+  await assert.rejects(setDriverAvailability("near", {}, "available", offlineDb),
+    (error) => error.code === "permission-denied");
+  assert.equal(await matchDriver(ride(), matchingDb), "requested");
+  await db.ref("driver_approvals/near").set(true);
+  assert.equal(await matchDriver(ride(), matchingDb), "offered");
+  assert.equal((await state()).active_rides["ride-one"].driverId, "near");
 });
 
 test("offline committed first excludes that driver and selects the next candidate", async () => {

@@ -22,6 +22,12 @@ export async function setDriverAvailability(
   if (!Array.isArray(roles) || !roles.includes("driver")) {
     throw new https.HttpsError("permission-denied", "Driver account required.");
   }
+  // Matching rechecks this authority inside its transaction.
+  const approval = await db.ref(`driver_approvals/${driverId}`).get();
+  if (status === DriverStatusEnum.AVAILABLE && approval.val() !== true) {
+    throw new https.HttpsError("permission-denied",
+      "Driver approval required.");
+  }
   const ref = db.ref(`drivers/${driverId}`);
   const assigned = "Finish the assigned ride before changing status.";
   const missingLocation = "Publish a valid location before going online.";

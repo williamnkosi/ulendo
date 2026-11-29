@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const Module = require("node:module");
 
 test("happy-path commands share one ride, archive it, and release participants", async () => {
-  const state = { drivers: {
+  const state = { driver_approvals: { near: true, far: true }, drivers: {
     near: {
       identification: { name: "Jane Banda", vehicleMake: "Toyota", vehicleModel: "Corolla", vehicleColor: "Silver", plate: "ABC 123" },
       status: "available", location: { latitude: 0, longitude: 0, updatedAt: Date.now() },
