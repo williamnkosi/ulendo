@@ -20,7 +20,9 @@ RTDB stores `active_rides/{rideId}`, `riderState/{uid}/activeRideId`, and
 `drivers/{uid}`. Driver matching expects `status: "available"`, no active ride,
 and `location: { latitude, longitude, updatedAt }`. It selects the closest
 available driver, without a distance limit; if none exist, the ride remains
-requested. There is no automatic rematching in this milestone.
+requested. Candidate eligibility is rechecked inside the assignment transaction;
+if the nearest driver becomes unavailable, another eligible candidate is chosen.
+There is no automatic rematching after an offer has been committed.
 
 Completion saves Firestore `rides/{rideId}` with numeric UTC millisecond times,
 then removes the live ride and both pointers and makes the driver available.
@@ -29,7 +31,7 @@ or Firestore history because the live completed record is removed.
 
 ## Integration still required
 
-The Flutter apps and database rules have not migrated to this contract. Old
+The Flutter apps must use the contract above. Old
 `lat`/`lng`, `userId`, rider-keyed rides, and legacy status values are unsupported
 by these commands. Driver online/offline now have callable functions; location
 remains a direct app write. See ../drivers/README.md for the availability API.
@@ -42,8 +44,12 @@ deployment so they cannot process the new schema. Matching and archiving now
 run directly inside request and completion. No deployed resources were changed
 by this source refactor.
 
-This milestone deliberately excludes retries, recovery, concurrent assignment
-guarantees, cancellation, expiry, and payments.
+Matching now uses an RTDB root transaction to commit driver and ride changes
+together, preventing two rides from claiming one driver or overwriting an
+offline command. Notifications are sent only after the winning commit. Other
+lifecycle commands and rider request creation are not made transactional by
+this change. Cancellation, expiry, presence heartbeats, and payments remain
+outside this scope. See ../../../docs/driver-backend-reliability.md.
 
 ## Verification
 
