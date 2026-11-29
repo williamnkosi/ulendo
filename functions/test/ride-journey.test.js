@@ -12,6 +12,7 @@ test("happy-path commands share one ride, archive it, and release participants",
     lastSeenAt: Date.now(), connections: { session: { connectedAt: Date.now(), heartbeatAt: Date.now() } },
   }]));
   const history = {};
+  let failCleanup = false;
   const read = (path) => path.split("/").filter(Boolean).reduce((v, key) => v?.[key], state);
   const write = (path, value) => {
     const keys = path.split("/");
@@ -38,6 +39,10 @@ test("happy-path commands share one ride, archive it, and release participants",
       },
       async transaction(change) {
         assert.equal(path, "");
+        if (failCleanup) {
+          failCleanup = false;
+          throw new Error("Cleanup response lost");
+        }
         const next = change(structuredClone(state));
         if (next !== undefined) {
           for (const key of Object.keys(state)) delete state[key];
@@ -53,8 +58,12 @@ test("happy-path commands share one ride, archive it, and release participants",
     if (id === "firebase-admin/firestore") {
       return {
         getFirestore: () => ({ collection: () => ({ doc: (id) => ({
-          async set(value) {
+          async create(value) {
+            if (history[id]) throw Object.assign(new Error("Already saved"), { code: 6 });
             history[id] = value;
+          },
+          async get() {
+            return { exists: !!history[id], data: () => history[id] };
           },
         }) }) }),
       };
@@ -95,12 +104,21 @@ test("happy-path commands share one ride, archive it, and release participants",
       (error) => error.code === "invalid-argument");
     await functions.acceptRideFunction.run(command, driver);
     assert.equal(state.drivers.near.status, "busy");
+    const acceptedAt = state.active_rides["ride-1"].acceptedAt;
+    await functions.acceptRideFunction.run(command, driver);
+    assert.equal(state.active_rides["ride-1"].acceptedAt, acceptedAt);
     await functions.arriveAtPickupFunction.run(command, driver);
+    await functions.acceptRideFunction.run(command, driver);
+    assert.equal(state.active_rides["ride-1"].status, "arrived");
     await functions.startRideFunction.run(command, driver);
     assert.equal(state.active_rides["ride-1"].status, "in_progress");
     state.active_rides["ride-1"].driverLocation = {
       latitude: 1, longitude: 1, updatedAt: Date.now(),
     };
+    failCleanup = true;
+    await assert.rejects(functions.completeRideFunction.run(command, driver), /Cleanup response lost/);
+    const originalCompletion = structuredClone(history["ride-1"]);
+    assert.equal(state.active_rides["ride-1"].status, "in_progress");
     assert.deepEqual(await functions.completeRideFunction.run(command, driver),
       { rideId: "ride-1", status: "completed" });
     assert.equal(history["ride-1"].status, "completed");
@@ -112,6 +130,16 @@ test("happy-path commands share one ride, archive it, and release participants",
     assert.equal(state.riderState.rider.activeRideId, undefined);
     assert.equal(state.drivers.near.activeRideId, undefined);
     assert.equal(state.drivers.near.status, "available");
+    assert.deepEqual(history["ride-1"], originalCompletion);
+    state.drivers.near = { status: "busy", activeRideId: "new-ride" };
+    state.riderState.rider = { activeRideId: "new-ride" };
+    await functions.completeRideFunction.run(command, driver);
+    assert.equal(state.drivers.near.activeRideId, "new-ride");
+    assert.equal(state.drivers.near.status, "busy");
+    assert.equal(state.riderState.rider.activeRideId, "new-ride");
+    await assert.rejects(functions.completeRideFunction.run(command, rider),
+      (error) => error.code === "not-found");
+    delete state.riderState.rider.activeRideId;
     state.drivers = {};
     assert.deepEqual(await functions.requestRideFunction.run(input, rider),
       { rideId: "ride-1", status: "requested" });

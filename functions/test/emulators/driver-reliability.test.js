@@ -48,12 +48,16 @@ async function state() {
 before(async () => {
   await firestore.doc("users/near").set({ role: ["driver"] });
 });
-beforeEach(async () => seed());
+beforeEach(async () => {
+  await seed();
+  await firestore.doc("rides/ride-one").delete();
+});
 after(async () => {
   try {
     assertEmulatorTarget(process.env);
     await db.ref().set(null);
     await firestore.doc("users/near").delete();
+    await firestore.doc("rides/ride-one").delete();
   } finally {
     await Promise.all(apps.map((app) => deleteApp(app)));
   }
@@ -265,4 +269,56 @@ test("expiry releases stale offers, preserves accepted rides, and keeps disconne
   current = await state();
   assert.equal(current.active_rides["ride-one"].status, "accepted");
   assert.equal(current.drivers.near.activeRideId, "ride-one");
+});
+
+
+test("repeated and concurrent trip actions preserve their original timestamps", async () => {
+  await matchDriver(ride(), matchingDb);
+  for (const [expected, next, timestamp] of [
+    ["offered", "accepted", "acceptedAt"],
+    ["accepted", "arrived", "arrivedAt"],
+    ["arrived", "in_progress", "startedAt"],
+  ]) {
+    const results = await Promise.all([
+      transitionRide("near", "ride-one", expected, next, timestamp),
+      transitionRide("near", "ride-one", expected, next, timestamp),
+    ]);
+    assert.equal(results.length, 2);
+    const original = (await state()).active_rides["ride-one"][timestamp];
+    await transitionRide("near", "ride-one", expected, next, timestamp);
+    assert.equal((await state()).active_rides["ride-one"][timestamp], original);
+  }
+  await transitionRide("near", "ride-one", "offered", "accepted", "acceptedAt");
+  assert.equal((await state()).active_rides["ride-one"].status, "in_progress");
+  await assert.rejects(
+    transitionRide("other", "ride-one", "offered", "accepted", "acceptedAt"),
+    (e) => e.code === "permission-denied");
+});
+
+test("concurrent completion saves once and old retries preserve newer assignments", async () => {
+  await matchDriver(ride(), matchingDb);
+  await transitionRide("near", "ride-one", "offered", "accepted", "acceptedAt");
+  await transitionRide("near", "ride-one", "accepted", "arrived", "arrivedAt");
+  await transitionRide("near", "ride-one", "arrived", "in_progress", "startedAt");
+  await Promise.all([
+    transitionRide("near", "ride-one", "in_progress", "completed", "completedAt"),
+    transitionRide("near", "ride-one", "in_progress", "completed", "completedAt"),
+  ]);
+  const history = (await firestore.doc("rides/ride-one").get()).data();
+  assert.equal(history.status, "completed");
+  assert.equal((await state()).active_rides?.["ride-one"], undefined);
+  await db.ref().update({
+    "drivers/near/activeRideId": "new-ride",
+    "drivers/near/status": "busy",
+    "riderState/rider-one/activeRideId": "new-ride",
+  });
+  await transitionRide("near", "ride-one", "in_progress", "completed", "completedAt");
+  const current = await state();
+  assert.equal(current.drivers.near.activeRideId, "new-ride");
+  assert.equal(current.drivers.near.status, "busy");
+  assert.equal(current.riderState["rider-one"].activeRideId, "new-ride");
+  assert.deepEqual((await firestore.doc("rides/ride-one").get()).data(), history);
+  await assert.rejects(
+    transitionRide("other", "ride-one", "in_progress", "completed", "completedAt"),
+    (e) => e.code === "not-found");
 });
