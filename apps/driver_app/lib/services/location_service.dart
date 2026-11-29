@@ -12,7 +12,9 @@ class LocationService {
   final Future<LocationPermission> Function() _getPermission;
 
   late final String _driverId;
+  late final FirebaseDatabase _database;
   late final DatabaseReference _driverRef;
+  final _locationUpdates = StreamController<LocationData>.broadcast();
 
   // Timer for periodic location updates
   Timer? _locationUpdateTimer;
@@ -35,9 +37,8 @@ class LocationService {
     if (_driverId.isEmpty) {
       throw LocationServiceException('Driver not authenticated');
     }
-    _driverRef = (database ?? FirebaseDatabase.instance).ref(
-      'drivers/$_driverId',
-    );
+    _database = database ?? FirebaseDatabase.instance;
+    _driverRef = _database.ref('drivers/$_driverId');
   }
 
   static Future<Position> _readPosition() => Geolocator.getCurrentPosition(
@@ -96,6 +97,7 @@ class LocationService {
 
       await _uploadLocationToDatabase(locationData);
       _currentLocation = locationData;
+      if (!_locationUpdates.isClosed) _locationUpdates.add(locationData);
     } catch (e) {
       if (failOnError) rethrow;
       // Log error but don't throw - we want periodic updates to continue
@@ -119,20 +121,31 @@ class LocationService {
   /// Upload location data to Firebase Realtime Database
   /// Availability, ride pointers, and notification tokens are not changed.
   Future<void> _uploadLocationToDatabase(LocationData locationData) async {
+    DatabaseReference? target;
     try {
+      final pointer = await _driverRef.child('activeRideId').get();
+      final rideId = pointer.value;
+      if (rideId != null &&
+          (rideId is! String ||
+              !RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(rideId))) {
+        throw LocationServiceException('Invalid active ride ID');
+      }
+      target = rideId == null
+          ? _driverRef.child('location')
+          : _database.ref('active_rides/$rideId/driverLocation');
       final updateData = {
-        'location/latitude': locationData.latitude,
-        'location/longitude': locationData.longitude,
-        'location/updatedAt': ServerValue.timestamp,
+        'latitude': locationData.latitude,
+        'longitude': locationData.longitude,
+        'updatedAt': ServerValue.timestamp,
       };
 
-      await _driverRef.update(updateData);
+      await target.update(updateData);
 
-      print(
-        'Location uploaded successfully: ${locationData.latitude}, ${locationData.longitude}',
-      );
+      print('Location uploaded successfully to ${target.path}');
     } catch (e) {
-      throw LocationServiceException('Failed to upload location: $e');
+      throw LocationServiceException(
+        'Failed to upload location${target == null ? '' : ' to ${target.path}'}: $e',
+      );
     }
   }
 
@@ -197,22 +210,8 @@ class LocationService {
     }
   }
 
-  /// Listen to location updates from Firebase (real-time sync)
-  Stream<LocationData> listenToLocationUpdates() {
-    return _driverRef.child('location').onValue.map((event) {
-      if (event.snapshot.value == null) {
-        throw LocationServiceException('No location data available');
-      }
-
-      final data = event.snapshot.value as Map<dynamic, dynamic>;
-
-      return LocationData(
-        driverId: _driverId,
-        latitude: (data['latitude'] as num?)?.toDouble() ?? 0.0,
-        longitude: (data['longitude'] as num?)?.toDouble() ?? 0.0,
-      );
-    });
-  }
+  /// GPS updates remain available locally regardless of the publication path.
+  Stream<LocationData> listenToLocationUpdates() => _locationUpdates.stream;
 
   /// Update the location update interval while streaming
   Future<void> updateStreamInterval(Duration newInterval) async {
@@ -225,6 +224,7 @@ class LocationService {
   /// Cleanup resources
   Future<void> dispose() async {
     await stopLocationStreaming();
+    await _locationUpdates.close();
   }
 }
 
