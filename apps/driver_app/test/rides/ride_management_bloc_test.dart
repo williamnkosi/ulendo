@@ -419,6 +419,41 @@ void main() {
     response.complete();
   });
 
+  test('late acknowledgement cannot unlock a newer trip action', () async {
+    final acceptance = Completer<void>();
+    final arrival = Completer<void>();
+    when(() => commands.acceptRide('ride-123'))
+        .thenAnswer((_) => acceptance.future);
+    when(() => commands.arriveAtPickup('ride-123'))
+        .thenAnswer((_) => arrival.future);
+    await publish(trip(RideStatus.offered));
+    bloc.add(const AcceptRideEvent());
+    await flush();
+    await publish(trip(RideStatus.accepted));
+    bloc.add(const ArrivedAtPickupEvent());
+    await flush();
+    acceptance.complete();
+    await flush();
+    bloc.add(const ArrivedAtPickupEvent());
+    await flush();
+    expect(
+      bloc.state.actionFeedback,
+      const TripActionFeedback.submitting(RideCommand.arriveAtPickup),
+    );
+    verify(() => commands.arriveAtPickup('ride-123')).called(1);
+    arrival.complete();
+    await flush();
+    bloc.add(const ArrivedAtPickupEvent());
+    await flush();
+    expect(
+      bloc.state.actionFeedback,
+      const TripActionFeedback.awaitingConfirmation(RideCommand.arriveAtPickup),
+    );
+    verifyNever(() => commands.arriveAtPickup('ride-123'));
+    await publish(trip(RideStatus.arrived));
+    expect(bloc.state.actionFeedback, const TripActionFeedback.idle());
+  });
+
   test(
     'route failure does not prevent restored ride or start command',
     () async {

@@ -87,7 +87,31 @@ void main() {
       await tester.pump();
       expect(find.text('Starting ride…'), findsOneWidget);
       expect(find.text('Passenger Boarded ✓'), findsOneWidget);
+      expect(
+        tester
+            .widget<ElevatedButton>(
+              find.widgetWithText(ElevatedButton, 'Passenger Boarded ✓'),
+            )
+            .onPressed,
+        isNull,
+      );
       expect(tester.element(find.byType(WaitingScreen)), same(screen));
+      states.add(
+        waiting.copyWith(
+          action: const TripActionFeedback.awaitingConfirmation(
+            RideCommand.start,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        tester
+            .widget<ElevatedButton>(
+              find.widgetWithText(ElevatedButton, 'Passenger Boarded ✓'),
+            )
+            .onPressed,
+        isNull,
+      );
       states.add(
         waiting.copyWith(
           action: const TripActionFeedback.failure(
@@ -98,6 +122,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Boarding update failed'), findsOneWidget);
+      expect(
+        tester
+            .widget<ElevatedButton>(
+              find.widgetWithText(ElevatedButton, 'Passenger Boarded ✓'),
+            )
+            .onPressed,
+        isNotNull,
+      );
       expect(find.text('Passenger Boarded ✓'), findsOneWidget);
       expect(find.text('Pickup address'), findsOneWidget);
       expect(find.text('Retry synchronization'), findsNothing);
@@ -141,6 +173,23 @@ void main() {
       await tester.pump();
       expect(find.text('Accepting ride…'), findsOneWidget);
       expect(find.text('Accept Ride'), findsOneWidget);
+      expect(
+        tester
+            .widget<ElevatedButton>(
+              find.widgetWithText(ElevatedButton, 'Accept Ride'),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.widgetWithText(OutlinedButton, 'Decline Ride'),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(tester.widget<PopScope>(find.byType(PopScope)).canPop, isFalse);
       states.add(
         offered.copyWith(
           action: const TripActionFeedback.failure(
@@ -151,6 +200,23 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Offer update failed'), findsOneWidget);
+      expect(
+        tester
+            .widget<ElevatedButton>(
+              find.widgetWithText(ElevatedButton, 'Accept Ride'),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.widgetWithText(OutlinedButton, 'Decline Ride'),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(tester.widget<PopScope>(find.byType(PopScope)).canPop, isTrue);
       expect(find.text('Accept Ride'), findsOneWidget);
       expect(find.text('Pickup address'), findsOneWidget);
       expect(find.text('No ride notification available'), findsNothing);
@@ -168,6 +234,37 @@ void main() {
     verify(() => rides.add(const RetrySyncEvent())).called(1);
     await tester.tap(find.byType(Tooltip));
     verifyNever(() => rides.add(const GoOnlineEvent()));
+  });
+
+  testWidgets('pickup and completion maps receive pending action protection', (
+    tester,
+  ) async {
+    const request = RideRequest(
+      pickup: Location(lat: 1, lng: 2, address: 'Pickup'),
+      dropoff: Location(lat: 3, lng: 4, address: 'Destination'),
+    );
+    for (final phase in <RideManagementState>[
+      const EnRouteToPickup(
+        rideRequest: request,
+        rideId: 'ride-123',
+        action: TripActionFeedback.submitting(RideCommand.arriveAtPickup),
+      ),
+      const EnRouteToDestination(
+        rideRequest: request,
+        rideId: 'ride-123',
+        action: TripActionFeedback.awaitingConfirmation(RideCommand.complete),
+      ),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      await home(tester, phase);
+      expect(
+        tester
+            .widget<GenericRouteMap>(find.byType(GenericRouteMap))
+            .isActionPending,
+        isTrue,
+      );
+    }
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets(
