@@ -38,7 +38,7 @@ beforeEach(async () => {
         "Firestore reset must remove previous " + name + " records");
     }
     await set(ref(admin.database(), "drivers/" + owner), {
-      status: "offline", location: { driverId: owner, latitude: 0, longitude: 0 },
+      status: "offline", location: { latitude: 0, longitude: 0, updatedAt: 100 },
     });
     await setDoc(doc(admin.firestore(), "users/" + owner), { name: "Synthetic owner" });
     await set(ref(admin.database(), "active_rides/legacy-synthetic"), {
@@ -133,4 +133,13 @@ test("KNOWN LEGACY LIMITATION: unrelated authenticated ride read/write and locat
   await assertSucceeds(set(ride, { rideId: "legacy-synthetic", userId: "rider-owner",
     status: "pending", pickup: { lat: 0, lng: 0 }, dropoff: { lat: 1, lng: 1 } }));
   await assertSucceeds(get(ref(db, "drivers/" + owner + "/location")));
+});
+
+test("owner location writes accept the app schema and reject invalid coordinates", async () => {
+  const location = ref(ctx(owner).database(), "drivers/" + owner + "/location");
+  await assertSucceeds(set(location, { latitude: 0, longitude: 0, updatedAt: 200 }));
+  await denied(set(location, { latitude: 91, longitude: 0, updatedAt: 200 }));
+  await denied(set(location, { latitude: 0, longitude: 181, updatedAt: 200 }));
+  await denied(set(location, { latitude: 0, longitude: 0 }));
+  await denied(set(location, { latitude: 0, longitude: 0, updatedAt: "invalid" }));
 });
