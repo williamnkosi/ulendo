@@ -1,5 +1,7 @@
 import 'package:permission_handler/permission_handler.dart';
-import 'package:flutter/foundation.dart';
+import 'package:permission_handler/permission_handler.dart'
+    as platform
+    show openAppSettings;
 import 'package:logger/logger.dart';
 
 /// Enum for ride-sharing specific permissions
@@ -214,7 +216,7 @@ class PermissionsService {
   /// Open app settings to manually grant denied permissions
   Future<bool> openAppSettings() async {
     _logger.i('Opening app settings for manual permission management');
-    final opened = await openAppSettings();
+    final opened = await platform.openAppSettings();
     _logger.d('App settings opened: $opened');
     return opened;
   }
