@@ -2,6 +2,14 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Individual completed-trip snapshots are readable by their participants.
+    match /rides/{rideId} {
+      allow get: if request.auth != null &&
+        resource.data.status == 'completed' &&
+        (resource.data.riderId == request.auth.uid ||
+         resource.data.driverId == request.auth.uid);
+    }
+
     // Allow users to read and write their own profile
     match /users/{userId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
