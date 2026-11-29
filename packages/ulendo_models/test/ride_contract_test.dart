@@ -32,6 +32,8 @@ void main() {
       'arrived',
       'in_progress',
       'completed',
+      'cancelled',
+      'expired',
     ]);
     for (final status in RideStatus.values) {
       expect(RideStatus.fromWire(status.wireValue), status);
