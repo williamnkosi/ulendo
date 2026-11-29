@@ -99,6 +99,19 @@ abstract class DriverDetails with _$DriverDetails {
 /// Latest GPS sample on a trip. updatedAt is UTC Unix milliseconds.
 @freezed
 abstract class DriverLocation with _$DriverLocation {
+  const DriverLocation._();
+
+  /// Matches backend location eligibility: 45 seconds old, 5 seconds skew.
+  static const maxAge = Duration(seconds: 45);
+  static const clockSkew = Duration(seconds: 5);
+
+  bool isRecentAt(DateTime now) {
+    final age = now.millisecondsSinceEpoch - updatedAt;
+    return updatedAt >= 0 &&
+        age >= -clockSkew.inMilliseconds &&
+        age <= maxAge.inMilliseconds;
+  }
+
   const factory DriverLocation({
     required double latitude,
     required double longitude,

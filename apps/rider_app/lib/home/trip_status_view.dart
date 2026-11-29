@@ -161,11 +161,6 @@ class TripStatusView extends StatelessWidget {
               height: 280,
               child: TripMap(key: ValueKey(trip.rideId), trip: trip),
             ),
-            if (trip.driverId != null && trip.driverLocation == null)
-              const Padding(
-                padding: EdgeInsets.only(top: 12),
-                child: Text('Waiting for your driver’s location…'),
-              ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.trip_origin),

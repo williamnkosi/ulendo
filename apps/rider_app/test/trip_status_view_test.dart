@@ -11,6 +11,7 @@ import 'package:google_places_autocomplete_text_field/google_places_autocomplete
 import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart'
     as maps;
 import 'package:rider_app/home/trip_status_view.dart';
+import 'package:rider_app/home/trip_map.dart';
 import 'package:rider_app/home/ride_request.dart';
 import 'package:rider_app/home/ride_locations_cubit.dart';
 import 'package:rider_app/trip_management_bloc/trip_management_bloc.dart';
@@ -258,7 +259,7 @@ void main() {
         driverLocation: DriverLocation(
           latitude: latitude,
           longitude: 20,
-          updatedAt: 1000,
+          updatedAt: DateTime.now().millisecondsSinceEpoch,
         ),
       );
       await tester.pumpWidget(
@@ -275,6 +276,191 @@ void main() {
       expect(driver.position, LatLng(latitude, 20));
       expect(find.text('Waiting for your driver’s location…'), findsNothing);
     }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final status in [
+    RideStatus.accepted,
+    RideStatus.arrived,
+    RideStatus.inProgress,
+  ]) {
+    testWidgets('$status retains progress while hiding stale location', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TripStatusView(
+              state: TripManagementState.fromTrip(
+                trip(status).copyWith(
+                  driverLocation: const DriverLocation(
+                    latitude: 10,
+                    longitude: 20,
+                    updatedAt: 0,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
+      expect(
+        map.markers.map((m) => m.markerId.value),
+        containsAll(['pickup', 'destination']),
+      );
+      expect(map.markers.any((m) => m.markerId.value == 'driver'), isFalse);
+      expect(
+        find.textContaining('Location temporarily unavailable'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(switch (status) {
+          RideStatus.accepted => 'Driver on the way',
+          RideStatus.arrived => 'Driver has arrived',
+          _ => 'Ride in progress',
+        }),
+        findsOneWidget,
+      );
+    });
+  }
+
+  testWidgets(
+    'driver marker expires without a snapshot and returns on a fresh update',
+    (tester) async {
+      var now = DateTime.fromMillisecondsSinceEpoch(1000000);
+      var sample = DriverLocation(
+        latitude: 10,
+        longitude: 20,
+        updatedAt: now.millisecondsSinceEpoch,
+      );
+      Future<void> render() => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              height: 280,
+              child: TripMap(
+                trip: trip(RideStatus.accepted)
+                    .copyWith(driverLocation: sample),
+                clock: () => now,
+              ),
+            ),
+          ),
+        ),
+      );
+      bool hasDriver() => tester
+          .widget<GoogleMap>(find.byType(GoogleMap))
+          .markers
+          .any((marker) => marker.markerId.value == 'driver');
+      await render();
+      expect(hasDriver(), isTrue);
+      now = now.add(const Duration(seconds: 45));
+      await tester.pump(const Duration(seconds: 45));
+      expect(hasDriver(), isTrue);
+      now = now.add(const Duration(milliseconds: 1));
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(hasDriver(), isFalse);
+      expect(
+        find.textContaining('Location temporarily unavailable'),
+        findsOneWidget,
+      );
+      sample = DriverLocation(
+        latitude: 11,
+        longitude: 21,
+        updatedAt: now.millisecondsSinceEpoch,
+      );
+      await render();
+      expect(hasDriver(), isTrue);
+      expect(
+        find.textContaining('Location temporarily unavailable'),
+        findsNothing,
+      );
+      final driver = tester
+          .widget<GoogleMap>(find.byType(GoogleMap))
+          .markers
+          .singleWhere((marker) => marker.markerId.value == 'driver');
+      expect(driver.position, const LatLng(11, 21));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('resuming the app rechecks location age immediately', (
+    tester,
+  ) async {
+    var now = DateTime.fromMillisecondsSinceEpoch(1000000);
+    final sample = DriverLocation(
+      latitude: 10,
+      longitude: 20,
+      updatedAt: now.millisecondsSinceEpoch,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            height: 280,
+            child: TripMap(
+              trip: trip(RideStatus.inProgress)
+                  .copyWith(driverLocation: sample),
+              clock: () => now,
+            ),
+          ),
+        ),
+      ),
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    now = now.add(const Duration(minutes: 2));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(
+      find.textContaining('Location temporarily unavailable'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<GoogleMap>(find.byType(GoogleMap))
+          .markers
+          .any((marker) => marker.markerId.value == 'driver'),
+      isFalse,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('future timestamps do not appear as a current driver location', (
+    tester,
+  ) async {
+    final now = DateTime.fromMillisecondsSinceEpoch(1000000);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            height: 280,
+            child: TripMap(
+              trip: trip(RideStatus.arrived).copyWith(
+                driverLocation: DriverLocation(
+                  latitude: 10,
+                  longitude: 20,
+                  updatedAt: now
+                      .add(const Duration(minutes: 1))
+                      .millisecondsSinceEpoch,
+                ),
+              ),
+              clock: () => now,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.textContaining('Location temporarily unavailable'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<GoogleMap>(find.byType(GoogleMap))
+          .markers
+          .any((marker) => marker.markerId.value == 'driver'),
+      isFalse,
+    );
   });
 
   testWidgets(
