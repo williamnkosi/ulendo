@@ -30,12 +30,14 @@ Before scaling, colocate authoritative dispatch state under a smaller shared
 transaction boundary and measure contention. SDK transaction exhaustion or
 transport failures remain errors rather than successful assignments.
 
-This change does not implement heartbeats, disconnect-driven availability,
-offer expiry, rider-request deduplication, transactional trip transitions, or
+The initial atomic-assignment change did not implement connection health;
+the follow-up is documented in [driver-presence.md](driver-presence.md).
+Offer expiry, rider-request deduplication, transactional trip transitions, and
 retry/reconciliation for failed request creation. Existing client permissions
 on driver status/pointers still need hardening; these guarantees cover backend
-commands, not malicious clients rewriting their own records. No rules, app,
-dependency, deployed function, or production data were changed.
+commands, not malicious clients rewriting their own records. The initial fix
+changed no rules or app code; the connection-health follow-up adds both. Neither
+change has been deployed or written to production data.
 
 ## Verification
 

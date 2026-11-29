@@ -20,3 +20,10 @@ Matching commits the driver reservation and offered ride together in a root
 transaction. If going offline wins, matching skips that driver. If matching
 wins, the availability command rejects the assigned driver without changing it.
 See ../../../docs/driver-backend-reliability.md for verification and limits.
+
+Connection health is separate from status: `driver_presence/{uid}` holds
+server-timestamped connections and heartbeats. Matching requires a heartbeat and
+location no older than 45 seconds. `expireDisconnectedDriversFunction` runs each
+minute, applying a 60-second disconnect grace period before marking an available,
+unassigned driver offline. It never clears a ride or changes offered/busy drivers.
+See ../../../docs/driver-presence.md for reconnect and deployment details.

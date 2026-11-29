@@ -24,6 +24,11 @@ requested. Candidate eligibility is rechecked inside the assignment transaction;
 if the nearest driver becomes unavailable, another eligible candidate is chosen.
 There is no automatic rematching after an offer has been committed.
 
+An available candidate also needs a live `driver_presence/{uid}/connections`
+entry with a heartbeat no older than 45 seconds and a location updated within
+45 seconds. These checks run inside the same assignment transaction. Status
+alone does not establish connection health.
+
 Completion saves Firestore `rides/{rideId}` with numeric UTC millisecond times,
 then removes the live ride and both pointers and makes the driver available.
 Completion returns the completed status; clients must use the cleared pointer
@@ -48,7 +53,7 @@ Matching now uses an RTDB root transaction to commit driver and ride changes
 together, preventing two rides from claiming one driver or overwriting an
 offline command. Notifications are sent only after the winning commit. Other
 lifecycle commands and rider request creation are not made transactional by
-this change. Cancellation, expiry, presence heartbeats, and payments remain
+this change. Cancellation, offer expiry, and payments remain
 outside this scope. See ../../../docs/driver-backend-reliability.md.
 
 ## Verification
