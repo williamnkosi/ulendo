@@ -317,7 +317,15 @@ void main() {
       await publish(null, status: DriverStatus.offline);
       bloc.add(const GoOnlineEvent());
       await flush();
-      expect(bloc.state, isA<Offline>());
+      expect(
+        bloc.state,
+        isA<AvailabilityChanging>().having(
+          (s) => s.goingOnline,
+          'going online',
+          true,
+        ),
+      );
+      expect(bloc.canChangeAvailability, isFalse);
       verifyInOrder([
         () => location.startLocationStreaming(
           updateInterval: const Duration(seconds: 10),
@@ -326,6 +334,64 @@ void main() {
       ]);
       await publish(null, status: DriverStatus.available);
       expect(bloc.state, isA<Online>());
+    },
+  );
+
+  test('going offline stays loading after acknowledgement until the snapshot arrives', () async {
+    await publish(null, status: DriverStatus.available);
+    bloc.add(const GoOfflineEvent());
+    await flush();
+    expect(
+      bloc.state,
+      isA<AvailabilityChanging>().having(
+        (s) => s.goingOnline,
+        'going online',
+        false,
+      ),
+    );
+    expect(bloc.isOnline, isTrue);
+    expect(bloc.canChangeAvailability, isFalse);
+    bloc.add(const GoOfflineEvent());
+    await flush();
+    verify(() => commands.goOffline()).called(1);
+    await publish(null, status: DriverStatus.offline);
+    expect(bloc.state, isA<Offline>());
+    expect(bloc.canChangeAvailability, isTrue);
+  });
+
+  test('going online shows loading immediately while GPS is pending', () async {
+    final gps = Completer<void>();
+    when(
+      () => location.startLocationStreaming(
+        updateInterval: any(named: 'updateInterval'),
+      ),
+    ).thenAnswer((_) => gps.future);
+    await publish(null, status: DriverStatus.offline);
+    bloc.add(const GoOnlineEvent());
+    await flush();
+    expect(bloc.state, isA<AvailabilityChanging>());
+    bloc.add(const GoOnlineEvent());
+    await flush();
+    verifyNever(() => commands.goOnline());
+    gps.complete();
+    await flush();
+    verify(() => commands.goOnline()).called(1);
+    expect(bloc.state, isA<AvailabilityChanging>());
+    await publish(null, status: DriverStatus.available);
+    expect(bloc.state, isA<Online>());
+  });
+
+  test(
+    'failed availability change exits loading and retains acknowledged status',
+    () async {
+      when(() => commands.goOffline()).thenThrow(StateError('Request failed'));
+      await publish(null, status: DriverStatus.available);
+      bloc.add(const GoOfflineEvent());
+      await flush();
+      expect(observed.whereType<AvailabilityChanging>(), hasLength(1));
+      expect(bloc.state, isA<RideManagementError>());
+      expect(bloc.isOnline, isTrue);
+      expect(bloc.canChangeAvailability, isTrue);
     },
   );
 

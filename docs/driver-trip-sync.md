@@ -11,6 +11,10 @@ Assignment removal clears trip controls; only participant-validated, server-read
 Firestore history confirms completion. A cold start with no assignment restores
 availability rather than reopening an arbitrary historical trip.
 
+The availability toggle shows animated progress with “Going online…” or
+“Going offline…” and disables repeated taps until the backend confirms the
+change. Failed requests exit loading and retain the acknowledged status.
+
 The existing shared `ActiveTrip` model validates ride data. Firebase schema,
 rules, functions, and rider behavior are unchanged. The backend currently has no
 cancellation or expiration status; this change handles removal/reassignment and
@@ -28,7 +32,7 @@ dart run build_runner build --build-filter='lib/rides/bloc/ride_management_bloc.
 
 ## Verification
 
-The complete driver suite passed 71 tests. Coverage includes startup phases,
+The complete driver suite passed 76 tests. Coverage includes startup phases,
 reconnect, assignment replacement/removal, malformed/foreign records, history
 validation, delayed route/history/callable responses, and synchronization UI.
 The obsolete counter-template widget test was replaced with driver UI checks;
