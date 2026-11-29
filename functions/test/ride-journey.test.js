@@ -86,9 +86,13 @@ test("happy-path commands share one ride, archive it, and release participants",
     await functions.arriveAtPickupFunction.run(command, driver);
     await functions.startRideFunction.run(command, driver);
     assert.equal(state.active_rides["ride-1"].status, "in_progress");
+    state.active_rides["ride-1"].driverLocation = {
+      latitude: 1, longitude: 1, updatedAt: Date.now(),
+    };
     assert.deepEqual(await functions.completeRideFunction.run(command, driver),
       { rideId: "ride-1", status: "completed" });
     assert.equal(history["ride-1"].status, "completed");
+    assert.equal(Object.hasOwn(history["ride-1"], "driverLocation"), false);
     for (const key of ["createdAt", "acceptedAt", "arrivedAt", "startedAt", "completedAt"]) {
       assert.equal(typeof history["ride-1"][key], "number");
     }

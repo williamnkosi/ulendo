@@ -42,7 +42,7 @@ beforeEach(async () => {
     });
     await setDoc(doc(admin.firestore(), "users/" + owner), { name: "Synthetic owner" });
     await set(ref(admin.database(), "active_rides/legacy-synthetic"), {
-      rideId: "legacy-synthetic", userId: "rider-owner", status: "pending",
+      rideId: "legacy-synthetic", riderId: "rider-owner", driverId: owner, status: "offered",
       pickup: { lat: 0, lng: 0 }, dropoff: { lat: 1, lng: 1 },
     });
     for (const key of ["trip_state/rides/ride-one", "trip_state/riderActive/rider-owner",
@@ -126,13 +126,32 @@ for (const actor of actors) {
     }
   });
 }
-test("KNOWN LEGACY LIMITATION: unrelated authenticated ride read/write and location child read are allowed", async () => {
+test("legacy reads remain allowed but unrelated ride writes are denied", async () => {
   const db = ctx("unrelated").database();
   const ride = ref(db, "active_rides/legacy-synthetic");
   await assertSucceeds(get(ride));
-  await assertSucceeds(set(ride, { rideId: "legacy-synthetic", userId: "rider-owner",
+  await denied(set(ride, { rideId: "legacy-synthetic", userId: "rider-owner",
     status: "pending", pickup: { lat: 0, lng: 0 }, dropoff: { lat: 1, lng: 1 } }));
   await assertSucceeds(get(ref(db, "drivers/" + owner + "/location")));
+});
+
+test("only the assigned driver can publish live ride location", async () => {
+  await env.withSecurityRulesDisabled(async (admin) => {
+    await set(ref(admin.database(), "drivers/" + owner + "/activeRideId"), "legacy-synthetic");
+  });
+  const key = "active_rides/legacy-synthetic/driverLocation";
+  const sample = { latitude: 0, longitude: 0, updatedAt: 200 };
+  await assertSucceeds(set(ref(ctx(owner).database(), key), sample));
+  for (const uid of [null, "unrelated", "rider-owner"]) {
+    await denied(set(ref(ctx(uid).database(), key), sample));
+  }
+  await denied(set(ref(ctx(owner).database(), key), { ...sample, latitude: 91 }));
+  await denied(set(ref(ctx(owner).database(), "active_rides/legacy-synthetic/status"), "completed"));
+  await env.withSecurityRulesDisabled(async (admin) => {
+    await remove(ref(admin.database(), "drivers/" + owner + "/activeRideId"));
+  });
+  await denied(set(ref(ctx(owner).database(), key), sample));
+  await denied(set(ref(ctx(owner).database(), "active_rides/deleted-ride/driverLocation"), sample));
 });
 
 test("owner location writes accept the app schema and reject invalid coordinates", async () => {

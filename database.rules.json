@@ -3,10 +3,13 @@
   "rules": {
     "active_rides": {
       "$rideId": {
-        // Allow authenticated drivers to update rides
         ".read": "auth != null",
-        ".write": "auth != null",
-        ".validate": "newData.hasChildren(['rideId', 'userId', 'status', 'pickup', 'dropoff'])"
+        ".write": false,
+        ".validate": "newData.hasChildren(['rideId', 'riderId', 'status', 'pickup', 'dropoff'])",
+        "driverLocation": {
+          ".write": "auth != null && data.parent().child('driverId').val() === auth.uid && root.child('drivers').child(auth.uid).child('activeRideId').val() === $rideId && (data.parent().child('status').val() === 'offered' || data.parent().child('status').val() === 'accepted' || data.parent().child('status').val() === 'arrived' || data.parent().child('status').val() === 'in_progress')",
+          ".validate": "newData.hasChildren(['latitude', 'longitude', 'updatedAt']) && newData.child('latitude').isNumber() && newData.child('latitude').val() >= -90 && newData.child('latitude').val() <= 90 && newData.child('longitude').isNumber() && newData.child('longitude').val() >= -180 && newData.child('longitude').val() <= 180 && newData.child('updatedAt').isNumber()"
+        }
       }
     },
     "drivers": {
