@@ -3,6 +3,7 @@ import 'package:driver_app/services/ride_management_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:ulendo_models/models/ride_command.dart';
+import 'package:ulendo_models/models/driver_availability_command.dart';
 
 class MockFunctions extends Mock implements FirebaseFunctions {}
 
@@ -89,4 +90,45 @@ void main() {
     );
     verifyNever(() => functions.httpsCallable(any()));
   });
+
+  for (final operation in DriverAvailabilityCommand.values) {
+    test(
+      '${operation.name} calls Firebase without a driver-supplied ID',
+      () async {
+        when(() => functions.httpsCallable(operation.functionName))
+            .thenReturn(callable);
+        when(() => callable.call<dynamic>()).thenAnswer((_) async => result);
+        when(() => result.data).thenReturn({
+          'driverId': 'driver-123',
+          'status': operation.resultStatus.wireValue,
+        });
+        final command = operation == DriverAvailabilityCommand.goOnline
+            ? service.goOnline
+            : service.goOffline;
+        await command();
+        verify(() => callable.call<dynamic>()).called(1);
+
+        when(() => result.data)
+            .thenReturn({'driverId': 'driver-123', 'status': 'unknown'});
+        await expectLater(command(), throwsA(isA<RideManagementException>()));
+
+        when(() => callable.call<dynamic>()).thenThrow(
+          FirebaseFunctionsException(
+            code: 'failed-precondition',
+            message: 'Ride active',
+          ),
+        );
+        await expectLater(
+          command(),
+          throwsA(
+            isA<RideManagementException>().having(
+              (e) => e.code,
+              'code',
+              'failed-precondition',
+            ),
+          ),
+        );
+      },
+    );
+  }
 }

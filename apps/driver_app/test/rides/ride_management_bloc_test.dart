@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:driver_app/notifications/bloc/notification_hub_bloc.dart';
 import 'package:driver_app/rides/bloc/ride_management_bloc.dart';
@@ -7,6 +9,7 @@ import 'package:driver_app/services/ride_management_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:ulendo_models/models/ride_notification_message.dart';
+import 'package:ulendo_models/models/location_data.dart';
 
 class MockLocationService extends Mock implements LocationService {}
 
@@ -28,6 +31,19 @@ void main() {
     polylines = MockPolylines();
     rides = MockRides();
     when(() => location.dispose()).thenAnswer((_) async {});
+    when(() => location.currentLocation).thenReturn(
+      const LocationData(driverId: 'driver-123', latitude: 1, longitude: 2),
+    );
+    when(
+      () => location.startLocationStreaming(
+        updateInterval: any(named: 'updateInterval'),
+      ),
+    ).thenAnswer((_) async {});
+    when(() => location.stopLocationStreaming()).thenAnswer((_) async {});
+    when(() => location.listenToLocationUpdates())
+        .thenAnswer((_) => const Stream.empty());
+    when(() => rides.goOnline()).thenAnswer((_) async {});
+    when(() => rides.goOffline()).thenAnswer((_) async {});
     when(() => notifications.stream).thenAnswer((_) => const Stream.empty());
     when(() => rides.getRideDetails('ride-123')).thenAnswer(
       (_) async => {
@@ -78,6 +94,118 @@ void main() {
   test('initial state is offline', () async {
     final bloc = buildBloc();
     expect(bloc.state, isA<Offline>());
+    await bloc.close();
+  });
+
+  blocTest<RideManagementBloc, RideManagementState>(
+    'publishes location before going online and goes offline before stopping',
+    build: buildBloc,
+    act: (bloc) async {
+      await send(bloc, const GoOnlineEvent(), (s) => s is Online);
+      expect(bloc.isOnline, isTrue);
+      await send(bloc, const GoOfflineEvent(), (s) => s is Offline);
+      expect(bloc.isOnline, isFalse);
+    },
+    expect: () => [
+      isA<Online>().having(
+        (s) => s.currentLocation?.latitude,
+        'initial GPS fix without a database stream event',
+        1,
+      ),
+      isA<Offline>(),
+    ],
+    verify: (_) => verifyInOrder([
+      () => location.startLocationStreaming(
+        updateInterval: const Duration(seconds: 10),
+      ),
+      () => rides.goOnline(),
+      () => rides.goOffline(),
+      () => location.stopLocationStreaming(),
+    ]),
+  );
+
+  blocTest<RideManagementBloc, RideManagementState>(
+    'failed online request stops tracking and stays unavailable',
+    build: () {
+      when(() => rides.goOnline()).thenAnswer(
+        (_) async => throw RideManagementException('Driver account required'),
+      );
+      return buildBloc();
+    },
+    act: (bloc) async {
+      await send(bloc, const GoOnlineEvent(), (s) => s is RideManagementError);
+      expect(bloc.isOnline, isFalse);
+    },
+    expect: () => [isA<RideManagementError>()],
+    verify: (_) => verify(() => location.stopLocationStreaming()).called(1),
+  );
+
+  blocTest<RideManagementBloc, RideManagementState>(
+    'failed initial location never calls the online function',
+    build: () {
+      when(
+        () => location.startLocationStreaming(
+          updateInterval: any(named: 'updateInterval'),
+        ),
+      ).thenAnswer((_) async => throw LocationServiceException('GPS failed'));
+      return buildBloc();
+    },
+    act: (bloc) =>
+        send(bloc, const GoOnlineEvent(), (s) => s is RideManagementError),
+    expect: () => [isA<RideManagementError>()],
+    verify: (_) => verifyNever(() => rides.goOnline()),
+  );
+
+  blocTest<RideManagementBloc, RideManagementState>(
+    'missing initial fix reports an error instead of Online with null location',
+    build: () {
+      when(() => location.currentLocation).thenReturn(null);
+      return buildBloc();
+    },
+    act: (bloc) =>
+        send(bloc, const GoOnlineEvent(), (s) => s is RideManagementError),
+    expect: () => [isA<RideManagementError>()],
+    verify: (_) {
+      verifyNever(() => rides.goOnline());
+      verify(() => location.stopLocationStreaming()).called(1);
+    },
+  );
+
+  blocTest<RideManagementBloc, RideManagementState>(
+    'rejected offline request retains online state and tracking',
+    build: () {
+      when(
+        () => rides.goOffline(),
+      ).thenAnswer((_) async => throw RideManagementException('Ride active'));
+      return buildBloc();
+    },
+    act: (bloc) async {
+      await send(bloc, const GoOnlineEvent(), (s) => s is Online);
+      await send(bloc, const GoOfflineEvent(), (s) => s is RideManagementError);
+      expect(bloc.isOnline, isTrue);
+    },
+    expect: () => [isA<Online>(), isA<RideManagementError>()],
+    verify: (_) => verifyNever(() => location.stopLocationStreaming()),
+  );
+
+  test('waits for online acknowledgement and ignores duplicate taps', () async {
+    final entered = Completer<void>();
+    final acknowledged = Completer<void>();
+    when(() => rides.goOnline()).thenAnswer((_) {
+      entered.complete();
+      return acknowledged.future;
+    });
+    final bloc = buildBloc();
+    final online = bloc.stream.firstWhere((s) => s is Online);
+    bloc.add(const GoOnlineEvent());
+    await entered.future;
+    expect(bloc.isOnline, isFalse);
+    expect(bloc.state, isA<Offline>());
+    bloc.add(const GoOnlineEvent());
+    await Future<void>.delayed(Duration.zero);
+    acknowledged.complete();
+    await online;
+    verify(() => rides.goOnline()).called(1);
     await bloc.close();
   });
 

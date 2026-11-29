@@ -2,6 +2,8 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:ulendo_models/models/ride_command.dart';
 import 'package:ulendo_models/models/ride_status.dart';
+import 'package:ulendo_models/models/driver_availability_command.dart';
+import 'package:ulendo_models/models/driver_status.dart';
 
 /// A backend command failed or returned an unexpected result.
 class RideManagementException implements Exception {
@@ -20,7 +22,39 @@ class RideManagementService {
   final FirebaseFunctions? _functions;
   final FirebaseDatabase? _database;
 
-  RideManagementService({this._functions, this._database});
+  RideManagementService({
+    FirebaseFunctions? functions,
+    FirebaseDatabase? database,
+  }) : _functions = functions,
+       _database = database;
+
+  Future<void> goOnline() =>
+      _runAvailabilityCommand(DriverAvailabilityCommand.goOnline);
+
+  Future<void> goOffline() =>
+      _runAvailabilityCommand(DriverAvailabilityCommand.goOffline);
+
+  Future<void> _runAvailabilityCommand(
+    DriverAvailabilityCommand command,
+  ) async {
+    try {
+      final result = await (_functions ?? FirebaseFunctions.instance)
+          .httpsCallable(command.functionName)
+          .call<dynamic>();
+      final data = result.data;
+      if (data is! Map ||
+          data['driverId'] is! String ||
+          (data['driverId'] as String).isEmpty ||
+          DriverStatus.fromWire(data['status']) != command.resultStatus) {
+        throw RideManagementException('Unexpected availability response');
+      }
+    } on FirebaseFunctionsException catch (error) {
+      throw RideManagementException(
+        error.message ?? 'Unable to change availability',
+        code: error.code,
+      );
+    }
+  }
 
   Future<void> acceptRide(String rideId) =>
       _runCommand(RideCommand.accept, rideId);

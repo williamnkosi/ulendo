@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -10,6 +12,7 @@ import 'package:ulendo_models/models/location.dart';
 import 'package:ulendo_models/models/ride_request.dart';
 import 'package:ulendo_models/models/ride_notification_message.dart';
 import 'package:ulendo_models/models/ride_status.dart';
+import 'package:ulendo_models/models/driver_status.dart';
 import 'package:logger/logger.dart';
 
 part 'ride_management_event.dart';
@@ -39,6 +42,13 @@ class RideManagementBloc
   String? _currentRideId;
   LocationData? _currentLocation;
   RideNotificationMessage? _currentNotification;
+  StreamSubscription<LocationData>? _locationSubscription;
+  StreamSubscription<NotificationHubState>? _notificationSubscription;
+  DriverStatus _availability = DriverStatus.offline;
+  bool _availabilityChanging = false;
+
+  /// Last availability acknowledged by the backend, independent of UI errors.
+  bool get isOnline => _availability != DriverStatus.offline;
 
   RideManagementBloc({
     required LocationService locationService,
@@ -70,7 +80,7 @@ class RideManagementBloc
 
   /// Listen to notifications from NotificationHubBloc
   void _listenToNotifications() {
-    _notificationHubBloc.stream.listen((state) {
+    _notificationSubscription = _notificationHubBloc.stream.listen((state) {
       if (state is NotificationReceivedState) {
         _logger.d('Received notification in RideManagementBloc');
 
@@ -107,28 +117,45 @@ class RideManagementBloc
     GoOnlineEvent event,
     Emitter<RideManagementState> emit,
   ) async {
+    if (_availabilityChanging || _currentRideId != null) return;
+    _availabilityChanging = true;
+    var startedTracking = false;
     try {
-      // Start location tracking
+      // Publish the first location before the backend marks us available.
       const interval = Duration(seconds: 10);
       await _locationService.startLocationStreaming(updateInterval: interval);
+      startedTracking = true;
+      _currentLocation = _locationService.currentLocation;
+      if (_currentLocation == null) {
+        throw LocationServiceException('No initial location available');
+      }
+      await _rideManagementService.goOnline();
+      _availability = DriverStatus.available;
 
-      // Listen to location updates and emit Online state with each update
-      _locationService.listenToLocationUpdates().listen(
+      await _locationSubscription?.cancel();
+      _locationSubscription = _locationService.listenToLocationUpdates().listen(
         (locationData) {
           _currentLocation = locationData;
-          add(UpdateLocationEvent(locationData));
+          if (!isClosed) add(UpdateLocationEvent(locationData));
         },
         onError: (error) {
-          emit(
-            RideManagementError('Location stream error: ${error.toString()}'),
-          );
+          _logger.e('Location stream error', error: error);
         },
       );
 
       // Emit initial Online state
       emit(Online(currentLocation: _currentLocation));
     } catch (e) {
+      if (startedTracking && !isOnline) {
+        try {
+          await _locationService.stopLocationStreaming();
+        } catch (cleanupError) {
+          _logger.e('Unable to stop location tracking', error: cleanupError);
+        }
+      }
       emit(RideManagementError('Failed to go online: ${e.toString()}'));
+    } finally {
+      _availabilityChanging = false;
     }
   }
 
@@ -137,8 +164,14 @@ class RideManagementBloc
     GoOfflineEvent event,
     Emitter<RideManagementState> emit,
   ) async {
+    if (_availabilityChanging) return;
+    _availabilityChanging = true;
     try {
-      // Stop location tracking
+      // Rejection must leave tracking and the current ride untouched.
+      await _rideManagementService.goOffline();
+      _availability = DriverStatus.offline;
+      await _locationSubscription?.cancel();
+      _locationSubscription = null;
       await _locationService.stopLocationStreaming();
 
       // Clear ride data
@@ -148,6 +181,8 @@ class RideManagementBloc
       emit(const Offline());
     } catch (e) {
       emit(RideManagementError('Failed to go offline: ${e.toString()}'));
+    } finally {
+      _availabilityChanging = false;
     }
   }
 
@@ -621,6 +656,8 @@ class RideManagementBloc
 
   @override
   Future<void> close() async {
+    await _locationSubscription?.cancel();
+    await _notificationSubscription?.cancel();
     await _locationService.dispose();
     return super.close();
   }
