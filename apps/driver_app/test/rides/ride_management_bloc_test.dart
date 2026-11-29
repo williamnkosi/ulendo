@@ -114,6 +114,7 @@ void main() {
     ).thenAnswer((_) async => {});
     when(() => commands.goOnline()).thenAnswer((_) async {});
     when(() => commands.goOffline()).thenAnswer((_) async {});
+    when(() => commands.declineRide(any())).thenAnswer((_) async {});
     when(() => commands.acceptRide(any())).thenAnswer((_) async {});
     when(() => commands.arriveAtPickup(any())).thenAnswer((_) async {});
     when(() => commands.startRide(any())).thenAnswer((_) async {});
@@ -136,7 +137,11 @@ void main() {
     await sessions.close();
   });
 
-  for (final outcome in [RideStatus.cancelled, RideStatus.expired]) {
+  for (final outcome in [
+    RideStatus.cancelled,
+    RideStatus.expired,
+    RideStatus.declined,
+  ]) {
     test(
       '$outcome closes an offer even when the pointer clears first',
       () async {
@@ -154,6 +159,28 @@ void main() {
       },
     );
   }
+
+  test(
+    'decline submits once, blocks acceptance, and waits for the backend',
+    () async {
+      await publish(trip(RideStatus.offered), status: DriverStatus.offered);
+      final pending = Completer<void>();
+      when(() => commands.declineRide(any())).thenAnswer((_) => pending.future);
+      bloc.add(const DeclineRideEvent());
+      await flush();
+      bloc.add(const DeclineRideEvent());
+      bloc.add(const AcceptRideEvent());
+      await flush();
+      verify(() => commands.declineRide('ride-123')).called(1);
+      verifyNever(() => commands.acceptRide(any()));
+      pending.complete();
+      await flush();
+      expect(bloc.state, isA<RideOffered>());
+      expect(bloc.state.actionFeedback, isA<TripActionAwaitingConfirmation>());
+      await publish(trip(RideStatus.declined));
+      expect(bloc.state, const RideEnded(RideStatus.declined));
+    },
+  );
 
   test('initial state waits for backend instead of assuming offline', () {
     expect(bloc.state, isA<Synchronizing>());
@@ -177,6 +204,9 @@ void main() {
       () async {
         final response = Completer<void>();
         switch (command) {
+          case RideCommand.decline:
+            when(() => commands.declineRide('ride-123'))
+                .thenAnswer((_) => response.future);
           case RideCommand.accept:
             when(() => commands.acceptRide('ride-123'))
                 .thenAnswer((_) => response.future);

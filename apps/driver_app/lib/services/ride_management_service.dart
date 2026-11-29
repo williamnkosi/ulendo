@@ -116,7 +116,8 @@ class RideManagementService {
     if (trip.rideId != rideId ||
         trip.driverId != uid ||
         (trip.status != RideStatus.cancelled &&
-            trip.status != RideStatus.expired)) {
+            trip.status != RideStatus.expired &&
+            trip.status != RideStatus.declined)) {
       throw const FormatException('Invalid ended driver trip');
     }
     return trip;
@@ -141,11 +142,36 @@ class RideManagementService {
 
   bool _validId(String id) => RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(id);
 
-  Future<void> goOnline() =>
-      _runAvailabilityCommand(DriverAvailabilityCommand.goOnline);
+  bool _signingOut = false;
+  Future<void>? _availabilityPending;
 
+  Future<void> goOnline() => _availability(DriverAvailabilityCommand.goOnline);
   Future<void> goOffline() =>
-      _runAvailabilityCommand(DriverAvailabilityCommand.goOffline);
+      _availability(DriverAvailabilityCommand.goOffline);
+
+  Future<void> _availability(DriverAvailabilityCommand command) async {
+    if (_signingOut) throw RideManagementException('Sign-out is in progress.');
+    final pending = _runAvailabilityCommand(command);
+    _availabilityPending = pending;
+    return pending;
+  }
+
+  /// Prevent new commands while offline confirmation and auth cleanup run.
+  Future<void> signOutSafely(Future<void> Function() cleanupAndSignOut) async {
+    if (_signingOut) throw RideManagementException('Sign-out is in progress.');
+    _signingOut = true;
+    try {
+      try {
+        await _availabilityPending;
+      } catch (_) {
+        // The offline transaction below determines the current server state.
+      }
+      await _runAvailabilityCommand(DriverAvailabilityCommand.goOffline);
+      await cleanupAndSignOut();
+    } finally {
+      _signingOut = false;
+    }
+  }
 
   Future<void> _runAvailabilityCommand(
     DriverAvailabilityCommand command,
@@ -169,6 +195,9 @@ class RideManagementService {
     }
   }
 
+  Future<void> declineRide(String rideId) =>
+      _runCommand(RideCommand.decline, rideId);
+
   Future<void> acceptRide(String rideId) =>
       _runCommand(RideCommand.accept, rideId);
 
@@ -182,6 +211,7 @@ class RideManagementService {
       _runCommand(RideCommand.complete, rideId);
 
   Future<void> _runCommand(RideCommand command, String rideId) async {
+    if (_signingOut) throw RideManagementException('Sign-out is in progress.');
     if (rideId.trim().isEmpty) {
       throw RideManagementException('No active ride', code: 'invalid-argument');
     }

@@ -63,10 +63,18 @@ class TripStatusView extends StatelessWidget {
       ),
       TripCancelling() => ('Cancelling your ride', 'Please wait…', true),
       TripEnded(:final trip) => (
-        trip.status == RideStatus.cancelled
-            ? 'Ride cancelled'
-            : 'Offer expired',
-        trip.status == RideStatus.cancelled ? 'Your ride has been cancelled.' : 'The driver did not accept in time. You can request another ride.',
+        switch (trip.status) {
+          RideStatus.cancelled => 'Ride cancelled',
+          RideStatus.declined => 'Driver declined',
+          _ => 'Offer expired',
+        },
+        switch (trip.status) {
+          RideStatus.cancelled => 'Your ride has been cancelled.',
+          RideStatus.declined =>
+            'The driver declined. You can request another ride.',
+          _ =>
+            'The driver did not accept in time. You can request another ride.',
+        },
         false,
       ),
       TripError(:final message) => (

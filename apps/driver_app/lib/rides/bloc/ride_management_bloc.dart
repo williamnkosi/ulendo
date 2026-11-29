@@ -67,6 +67,14 @@ class RideManagementBloc
     });
     on<GoOnlineEvent>((event, emit) => _availability(true, emit));
     on<GoOfflineEvent>((event, emit) => _availability(false, emit));
+    on<DeclineRideEvent>(
+      (event, emit) => _command(
+        RideCommand.decline,
+        RideStatus.offered,
+        _commands.declineRide,
+        emit,
+      ),
+    );
     on<AcceptRideEvent>(
       (event, emit) => _command(
         RideCommand.accept,
@@ -274,7 +282,8 @@ class RideManagementBloc
           try {
             final ended =
                 previous.status == RideStatus.cancelled ||
-                    previous.status == RideStatus.expired
+                    previous.status == RideStatus.expired ||
+                    previous.status == RideStatus.declined
                 ? previous
                 : await _repository.getEndedTrip(previous.rideId);
             if (event.revision != _revision || emit.isDone) return;
@@ -440,6 +449,7 @@ class RideManagementBloc
         );
       case RideStatus.cancelled:
       case RideStatus.expired:
+      case RideStatus.declined:
         emit(RideEnded(trip.status));
       case RideStatus.requested:
         emit(const SyncFailure('Unexpected assignment. Retry to synchronize.'));

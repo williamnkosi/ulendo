@@ -80,7 +80,11 @@ void main() {
     },
   );
 
-  for (final status in [RideStatus.cancelled, RideStatus.expired]) {
+  for (final status in [
+    RideStatus.cancelled,
+    RideStatus.expired,
+    RideStatus.declined,
+  ]) {
     testWidgets('$status shows the reason and permits returning home', (
       tester,
     ) async {
@@ -94,9 +98,11 @@ void main() {
         ),
       );
       expect(
-        find.text(
-          status == RideStatus.cancelled ? 'Ride cancelled' : 'Offer expired',
-        ),
+        find.text(switch (status) {
+          RideStatus.cancelled => 'Ride cancelled',
+          RideStatus.declined => 'Driver declined',
+          _ => 'Offer expired',
+        }),
         findsOneWidget,
       );
       expect(find.text('Back to Home'), findsOneWidget);

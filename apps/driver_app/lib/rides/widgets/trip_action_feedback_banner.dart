@@ -20,6 +20,7 @@ class TripActionFeedbackBanner extends StatelessWidget {
         final message = switch (feedback) {
           TripActionIdle() => null,
           TripActionSubmitting(:final command) => switch (command) {
+            RideCommand.decline => 'Declining ride…',
             RideCommand.accept => 'Accepting ride…',
             RideCommand.arriveAtPickup => 'Confirming arrival…',
             RideCommand.start => 'Starting ride…',

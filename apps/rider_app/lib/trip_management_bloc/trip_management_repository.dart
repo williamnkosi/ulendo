@@ -80,7 +80,8 @@ class TripManagementRepositoryImpl extends TripManagementRepository {
     if (trip.rideId != rideId ||
         trip.riderId != uid ||
         (trip.status != RideStatus.cancelled &&
-            trip.status != RideStatus.expired)) {
+            trip.status != RideStatus.expired &&
+            trip.status != RideStatus.declined)) {
       throw const FormatException('Ride outcome is not confirmed');
     }
     return trip;

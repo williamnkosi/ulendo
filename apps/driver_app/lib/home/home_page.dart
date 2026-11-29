@@ -101,11 +101,13 @@ class _DriverHomePageState extends State<DriverHomePage> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
-                                  rideState.status == RideStatus.cancelled
-                                      ? 'The rider cancelled this ride.'
-                                      : 'This ride offer expired.',
-                                ),
+                                Text(switch (rideState.status) {
+                                  RideStatus.cancelled =>
+                                    'The rider cancelled this ride.',
+                                  RideStatus.declined =>
+                                    'You declined this ride.',
+                                  _ => 'This ride offer expired.',
+                                }),
                                 const SizedBox(height: 16),
                                 ElevatedButton(
                                   onPressed: bloc.canChangeAvailability

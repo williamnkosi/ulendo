@@ -66,7 +66,11 @@ void main() {
     await trips.close();
   });
 
-  for (final outcome in [RideStatus.cancelled, RideStatus.expired]) {
+  for (final outcome in [
+    RideStatus.cancelled,
+    RideStatus.expired,
+    RideStatus.declined,
+  ]) {
     test('$outcome is recovered when the pointer clears first', () async {
       await assign();
       await snapshot(trip(RideStatus.offered));

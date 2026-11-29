@@ -364,7 +364,9 @@ class RideDetailsPage extends StatelessWidget {
                         ),
                         onPressed: state.action.isPending
                             ? null
-                            : () => Navigator.pop(context),
+                            : () => context.read<RideManagementBloc>().add(
+                                const DeclineRideEvent(),
+                              ),
                         child: const Text(
                           'Decline Ride',
                           style: TextStyle(

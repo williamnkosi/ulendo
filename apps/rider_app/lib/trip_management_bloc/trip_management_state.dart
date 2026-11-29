@@ -42,7 +42,9 @@ sealed class TripManagementState with _$TripManagementState {
     RideStatus.arrived => WaitingForPickup(trip: trip),
     RideStatus.inProgress => TripInProgress(trip: trip),
     RideStatus.completed => TripCompleted(trip: trip),
-    RideStatus.cancelled || RideStatus.expired => TripEnded(trip: trip),
+    RideStatus.cancelled ||
+    RideStatus.expired ||
+    RideStatus.declined => TripEnded(trip: trip),
   };
 
   ActiveTrip? get activeTrip => switch (this) {

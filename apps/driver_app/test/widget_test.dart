@@ -220,6 +220,9 @@ void main() {
       expect(find.text('Accept Ride'), findsOneWidget);
       expect(find.text('Pickup address'), findsOneWidget);
       expect(find.text('No ride notification available'), findsNothing);
+      await tester.ensureVisible(find.text('Decline Ride'));
+      await tester.tap(find.text('Decline Ride'));
+      verify(() => rides.add(const DeclineRideEvent())).called(1);
       await tester.pumpWidget(const SizedBox());
       await states.close();
     },
