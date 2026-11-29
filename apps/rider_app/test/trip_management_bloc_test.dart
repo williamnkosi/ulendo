@@ -66,6 +66,65 @@ void main() {
     await trips.close();
   });
 
+  for (final outcome in [RideStatus.cancelled, RideStatus.expired]) {
+    test('$outcome is recovered when the pointer clears first', () async {
+      await assign();
+      await snapshot(trip(RideStatus.offered));
+      when(() => repository.getEndedTrip(rideId: 'ride-123'))
+          .thenAnswer((_) async => trip(outcome));
+      final ended = bloc.stream.firstWhere((s) => s is TripEnded);
+      pointers.add(null);
+      await ended;
+      expect(bloc.state.activeTrip?.status, outcome);
+      final dismissed = bloc.stream.firstWhere((s) => s is TripInitial);
+      bloc.add(const DismissTripCompletionEvent());
+      await dismissed;
+    });
+  }
+
+  test(
+    'cancellation blocks repeated taps and retains the trip on failure',
+    () async {
+      await assign();
+      await snapshot(trip(RideStatus.accepted));
+      final pending = Completer<void>();
+      when(() => repository.cancelTrip(rideId: 'ride-123'))
+          .thenAnswer((_) => pending.future);
+      final cancelling = bloc.stream.firstWhere((s) => s is TripCancelling);
+      bloc.add(const CancelTripEvent());
+      await cancelling;
+      bloc.add(const CancelTripEvent());
+      await Future<void>.delayed(Duration.zero);
+      verify(() => repository.cancelTrip(rideId: 'ride-123')).called(1);
+      final failed = bloc.stream.firstWhere((s) => s is TripError);
+      pending.completeError(StateError('Network unavailable'));
+      await failed;
+      expect(bloc.state.activeTrip?.status, RideStatus.accepted);
+      when(() => repository.cancelTrip(rideId: 'ride-123'))
+          .thenAnswer((_) async {});
+      final retried = bloc.stream.firstWhere((s) => s is TripCancelling);
+      bloc.add(const CancelTripEvent());
+      await retried;
+      await snapshot(trip(RideStatus.cancelled));
+      expect(bloc.state, isA<TripEnded>());
+    },
+  );
+
+  test('a late cancellation error cannot overwrite a started ride', () async {
+    await assign();
+    await snapshot(trip(RideStatus.arrived));
+    final pending = Completer<void>();
+    when(() => repository.cancelTrip(rideId: 'ride-123'))
+        .thenAnswer((_) => pending.future);
+    final cancelling = bloc.stream.firstWhere((s) => s is TripCancelling);
+    bloc.add(const CancelTripEvent());
+    await cancelling;
+    await snapshot(trip(RideStatus.inProgress));
+    pending.completeError(StateError('Already started'));
+    await Future<void>.delayed(Duration.zero);
+    expect(bloc.state, isA<TripInProgress>());
+  });
+
   test('initial state has no assignment or trip', () {
     expect(bloc.state, isA<TripInitial>());
     expect(bloc.state.activeRideId, isNull);

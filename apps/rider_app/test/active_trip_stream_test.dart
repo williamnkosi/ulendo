@@ -60,6 +60,33 @@ void main() {
     );
   });
 
+  for (final status in ['cancelled', 'expired']) {
+    test('loads the confirmed $status outcome after pointer removal', () async {
+      final snapshot = MockSnapshot();
+      when(() => snapshot.value).thenReturn(record(status: status));
+      when(() => reference.get()).thenAnswer((_) async => snapshot);
+      expect(
+        (await repository.getEndedTrip(rideId: 'ride-123')).status.wireValue,
+        status,
+      );
+    });
+  }
+
+  test('rejects an unconfirmed or unrelated terminal record', () async {
+    final snapshot = MockSnapshot();
+    when(() => reference.get()).thenAnswer((_) async => snapshot);
+    for (final value in [
+      record(),
+      {...record(status: 'cancelled'), 'riderId': 'other'},
+    ]) {
+      when(() => snapshot.value).thenReturn(value);
+      await expectLater(
+        repository.getEndedTrip(rideId: 'ride-123'),
+        throwsFormatException,
+      );
+    }
+  });
+
   test(
     'decodes the initial ride and later status and location updates',
     () async {

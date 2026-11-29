@@ -194,12 +194,14 @@ class _RideRequestPageState extends State<_RideRequestForm> {
                       TripRequesting() ||
                       TripLoading() ||
                       TripSearching() ||
-                      TripOffered() => true,
+                      TripOffered() ||
+                      TripCancelling() => true,
                       TripInitial() ||
                       TripAccepted() ||
                       WaitingForPickup() ||
                       TripInProgress() ||
                       TripCompleted() ||
+                      TripEnded() ||
                       TripError() => false,
                     };
 

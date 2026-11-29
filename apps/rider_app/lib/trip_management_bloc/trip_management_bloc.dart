@@ -14,22 +14,33 @@ class TripManagementBloc
     : _repository = repository,
       super(const TripInitial()) {
     on<RequestTripEvent>(_onRequestTrip);
+    on<CancelTripEvent>(_onCancelTrip);
     on<DismissTripCompletionEvent>((event, emit) {
-      if (state is TripCompleted) emit(const TripInitial());
+      if (state is TripCompleted || state is TripEnded) {
+        emit(const TripInitial());
+      }
     });
     on<ActiveRideIdChangedEvent>(_onActiveRideIdChanged);
     on<TripSnapshotEvent>((event, emit) {
-      if (event.rideId != state.activeRideId || state is TripCompleted) return;
+      if (event.rideId != state.activeRideId ||
+          (state is TripCompleted || state is TripEnded)) {
+        return;
+      }
       final trip = event.trip;
       if (trip != null && trip.rideId != event.rideId) return;
       emit(
         trip == null
             ? TripLoading(rideId: event.rideId)
+            : _cancelPending && trip.status.canCancel
+            ? TripCancelling(trip: trip)
             : TripManagementState.fromTrip(trip),
       );
     });
     on<TripWatchFailedEvent>((event, emit) {
-      if (event.rideId != state.activeRideId || state is TripCompleted) return;
+      if (event.rideId != state.activeRideId ||
+          (state is TripCompleted || state is TripEnded)) {
+        return;
+      }
       emit(
         TripError(
           message: event.message,
@@ -39,6 +50,7 @@ class TripManagementBloc
       );
     });
     on<AssignmentWatchFailedEvent>((event, emit) {
+      if (state is TripCompleted || state is TripEnded) return;
       emit(
         TripError(
           message: event.message,
@@ -60,6 +72,7 @@ class TripManagementBloc
   final TripManagementRepository _repository;
   late final StreamSubscription<String?> _assignmentSubscription;
   StreamSubscription<ActiveTrip?>? _tripSubscription;
+  bool _cancelPending = false;
 
   Future<void> _onActiveRideIdChanged(
     ActiveRideIdChangedEvent event,
@@ -69,7 +82,9 @@ class TripManagementBloc
     final rideId = event.rideId;
     final previousRideId = state.activeRideId;
     final previousTrip = state.activeTrip;
-    if (rideId == null && state is TripCompleted) return;
+    if (rideId == null && (state is TripCompleted || state is TripEnded)) {
+      return;
+    }
     emit(
       rideId == null
           ? previousRideId == null
@@ -82,21 +97,36 @@ class TripManagementBloc
     await previous?.cancel();
     if (rideId == null && previousRideId != null) {
       try {
-        final completed = await _repository.getCompletedTrip(
-          rideId: previousRideId,
-        );
+        ActiveTrip completed;
+        if (previousTrip?.status.canCancel == true) {
+          completed = await _repository.getEndedTrip(rideId: previousRideId);
+        } else if (previousTrip == null) {
+          try {
+            completed = await _repository.getEndedTrip(rideId: previousRideId);
+          } catch (_) {
+            completed = await _repository.getCompletedTrip(
+              rideId: previousRideId,
+            );
+          }
+        } else {
+          completed = await _repository.getCompletedTrip(
+            rideId: previousRideId,
+          );
+        }
         if (!emit.isDone &&
             state.activeRideId == previousRideId &&
-            state is! TripCompleted) {
-          emit(TripCompleted(trip: completed));
+            state is! TripCompleted &&
+            state is! TripEnded) {
+          emit(TripManagementState.fromTrip(completed));
         }
       } catch (error) {
         if (!emit.isDone &&
             state.activeRideId == previousRideId &&
-            state is! TripCompleted) {
+            state is! TripCompleted &&
+            state is! TripEnded) {
           emit(
             TripError(
-              message: 'Unable to load completed ride: $error',
+              message: 'Unable to load ride outcome: $error',
               rideId: previousRideId,
               trip: previousTrip,
             ),
@@ -138,6 +168,40 @@ class TripManagementBloc
     } catch (error) {
       if (emit.isDone || state is! TripRequesting) return;
       emit(TripError(message: error.toString()));
+    }
+  }
+
+  Future<void> _onCancelTrip(
+    CancelTripEvent event,
+    Emitter<TripManagementState> emit,
+  ) async {
+    final trip = state.activeTrip;
+    if (state is TripCancelling ||
+        _cancelPending ||
+        trip == null ||
+        !trip.status.canCancel ||
+        state is TripLoading) {
+      return;
+    }
+    _cancelPending = true;
+    emit(TripCancelling(trip: trip));
+    try {
+      await _repository.cancelTrip(rideId: trip.rideId);
+      // The terminal snapshot owns the outcome, including an expiry race.
+    } catch (error) {
+      if (!emit.isDone &&
+          state.activeRideId == trip.rideId &&
+          state.activeTrip?.status.canCancel == true) {
+        emit(
+          TripError(
+            message: 'Unable to cancel ride: $error',
+            rideId: trip.rideId,
+            trip: state.activeTrip,
+          ),
+        );
+      }
+    } finally {
+      _cancelPending = false;
     }
   }
 
