@@ -7,6 +7,7 @@ the repository root because repository instructions and agents reference it.
 | Location | Purpose |
 | --- | --- |
 | [current/driver.md](current/driver.md) | Driver flow, synchronization, availability, connection health, limitations, and rollout checks. |
+| [current/mvp-launch-checklist.md](current/mvp-launch-checklist.md) | Open MVP launch work and deferred locked-screen/background device verification. |
 | [testing/backend.md](testing/backend.md) | Supported tools, commands, emulator isolation, and what the tests establish. |
 | [workflows/pipeline-handoffs.md](workflows/pipeline-handoffs.md) | Agent report formats; retained because repository and agent instructions reference them. |
 | [workflows/pipeline-observability.md](workflows/pipeline-observability.md) | Telemetry for explicitly requested agent-pipeline runs. |
