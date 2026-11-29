@@ -22,6 +22,8 @@ final _logger = Logger(
 class PermissionsBloc extends Bloc<PermissionsEvent, PermissionsState> {
   final PermissionsService _permissionsService;
   bool _requestingDriver = false;
+  bool _requestingRider = false;
+  bool _checkingRider = false;
 
   PermissionsBloc({PermissionsService? permissionsService})
     : _permissionsService = permissionsService ?? PermissionsService(),
@@ -84,6 +86,8 @@ class PermissionsBloc extends Bloc<PermissionsEvent, PermissionsState> {
     RequestRiderPermissionsEvent event,
     Emitter<PermissionsState> emit,
   ) async {
+    if (_requestingRider) return;
+    _requestingRider = true;
     try {
       _logger.i('_onRequestRiderPermissions called');
       emit(const PermissionsLoading());
@@ -124,6 +128,8 @@ class PermissionsBloc extends Bloc<PermissionsEvent, PermissionsState> {
     } catch (e) {
       _logger.e('Error in _onRequestRiderPermissions: $e');
       emit(PermissionsError(message: 'Failed to request permissions: $e'));
+    } finally {
+      _requestingRider = false;
     }
   }
 
@@ -175,21 +181,32 @@ class PermissionsBloc extends Bloc<PermissionsEvent, PermissionsState> {
     CheckRiderPermissionsEvent event,
     Emitter<PermissionsState> emit,
   ) async {
+    if (_requestingRider || _checkingRider) return;
+    _checkingRider = true;
     try {
-      final granted = await _permissionsService.areRiderPermissionsGranted();
-
-      if (granted) {
+      emit(const PermissionsLoading());
+      final granted = <RideSharingPermission>[];
+      final denied = <RideSharingPermission>[];
+      for (final permission in PermissionsService.riderPermissions) {
+        final status = await _permissionsService.getPermissionStatus(
+          permission,
+        );
+        (status.isGranted ? granted : denied).add(permission);
+      }
+      if (denied.isEmpty) {
         emit(const PermissionsRiderGranted());
       } else {
         emit(
           PermissionsSuccess(
-            grantedPermissions: const [],
-            deniedPermissions: PermissionsService.riderPermissions,
+            grantedPermissions: granted,
+            deniedPermissions: denied,
           ),
         );
       }
     } catch (e) {
       emit(PermissionsError(message: 'Failed to check permissions: $e'));
+    } finally {
+      _checkingRider = false;
     }
   }
 

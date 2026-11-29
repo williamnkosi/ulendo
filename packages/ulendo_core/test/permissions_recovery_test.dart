@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -7,10 +9,30 @@ import 'package:ulendo_core/services/permissions_service.dart';
 class FakePermissions implements PermissionsService {
   final statuses = <RideSharingPermission, PermissionStatus>{};
   bool canOpen = true;
+  int checks = 0;
+  int requests = 0;
+  Completer<Map<RideSharingPermission, bool>>? pendingRequest;
   @override
   Future<PermissionStatus> getPermissionStatus(
     RideSharingPermission permission,
-  ) async => statuses[permission] ?? PermissionStatus.granted;
+  ) async {
+    checks++;
+    return statuses[permission] ?? PermissionStatus.granted;
+  }
+
+  @override
+  Future<Map<RideSharingPermission, bool>> requestPermissions(
+    List<RideSharingPermission> permissions,
+  ) async {
+    requests++;
+    if (pendingRequest != null) return pendingRequest!.future;
+    return {
+      for (final permission in permissions)
+        permission:
+            (statuses[permission] ?? PermissionStatus.granted).isGranted,
+    };
+  }
+
   @override
   Future<bool> openAppSettings() async => canOpen;
   @override
@@ -78,5 +100,49 @@ void main() {
       (await error as PermissionsError).message,
       contains('Unable to open Settings'),
     );
+  });
+
+  test(
+    'rider recheck preserves granted permissions and recovers after Settings',
+    () async {
+      final service = FakePermissions();
+      service.statuses[RideSharingPermission.notifications] =
+          PermissionStatus.permanentlyDenied;
+      final bloc = PermissionsBloc(permissionsService: service);
+      addTearDown(bloc.close);
+      final denied = bloc.stream.firstWhere((s) => s is PermissionsSuccess);
+      bloc.add(const CheckRiderPermissionsEvent());
+      final state = await denied as PermissionsSuccess;
+      expect(state.grantedPermissions, [RideSharingPermission.fineLocation]);
+      expect(state.deniedPermissions, [RideSharingPermission.notifications]);
+      service.statuses.clear();
+      final granted = bloc.stream.firstWhere(
+        (s) => s is PermissionsRiderGranted,
+      );
+      bloc.add(const CheckRiderPermissionsEvent());
+      await granted;
+    },
+  );
+
+  test('rider resume checks and repeated requests do not overlap the permission prompt', () async {
+    final service = FakePermissions()..pendingRequest = Completer();
+    final bloc = PermissionsBloc(permissionsService: service);
+    addTearDown(bloc.close);
+    final loading = bloc.stream.firstWhere((s) => s is PermissionsLoading);
+    bloc.add(const RequestRiderPermissionsEvent());
+    await loading;
+    bloc.add(const CheckRiderPermissionsEvent());
+    bloc.add(const RequestRiderPermissionsEvent());
+    await Future<void>.delayed(Duration.zero);
+    expect(service.requests, 1);
+    expect(service.checks, 0);
+    final denied = bloc.stream.firstWhere((s) => s is PermissionsSuccess);
+    service.pendingRequest!.complete({
+      RideSharingPermission.fineLocation: false,
+      RideSharingPermission.notifications: true,
+    });
+    expect((await denied as PermissionsSuccess).deniedPermissions, [
+      RideSharingPermission.fineLocation,
+    ]);
   });
 }
