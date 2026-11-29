@@ -1,11 +1,20 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart'
     as maps;
 import 'package:rider_app/home/trip_status_view.dart';
+import 'package:rider_app/home/ride_request.dart';
+import 'package:rider_app/trip_management_bloc/trip_management_bloc.dart';
+import 'package:rider_app/trip_management_bloc/trip_management_event.dart';
+import 'package:rider_app/trip_management_bloc/trip_management_repository.dart';
 import 'package:rider_app/trip_management_bloc/trip_management_state.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:ulendo_models/ulendo_models.dart';
 
 class FakeMaps extends maps.GoogleMapsFlutterPlatform {
@@ -18,6 +27,8 @@ class FakeMaps extends maps.GoogleMapsFlutterPlatform {
     maps.MapObjects mapObjects = const maps.MapObjects(),
   }) => const SizedBox();
 }
+
+class MockTrips extends Mock implements TripManagementRepository {}
 
 void main() {
   setUp(() {
@@ -109,4 +120,91 @@ void main() {
       expect(find.text('Waiting for your driver’s location…'), findsNothing);
     }
   });
+
+  testWidgets(
+    'request screen follows backend updates through completion and home',
+    (tester) async {
+      dotenv.loadFromString(envString: 'GOOGLE_PLACES_API_KEY=test');
+      final repository = MockTrips();
+      final pointers = StreamController<String?>();
+      final snapshots = StreamController<ActiveTrip?>();
+      when(() => repository.watchActiveRideId())
+          .thenAnswer((_) => pointers.stream);
+      when(() => repository.watchTrip(rideId: 'ride-123'))
+          .thenAnswer((_) => snapshots.stream);
+      when(() => repository.getCompletedTrip(rideId: 'ride-123'))
+          .thenAnswer((_) async => trip(RideStatus.completed));
+      when(
+        () => repository.requestTrip(
+          pickup: trip(RideStatus.requested).pickup,
+          dropoff: trip(RideStatus.requested).dropoff,
+        ),
+      ).thenAnswer(
+        (_) async => const RideRequestResult(
+          rideId: 'ride-123',
+          status: RideStatus.requested,
+        ),
+      );
+      final bloc = TripManagementBloc(repository: repository);
+      addTearDown(() async {
+        await tester.runAsync(() async {
+          await bloc.close();
+          await pointers.close();
+          await snapshots.close();
+        });
+        dotenv.clean();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BlocProvider.value(value: bloc, child: const RideRequestPage()),
+        ),
+      );
+      expect(find.text('Search Rides'), findsOneWidget);
+
+      bloc.add(
+        RequestTripEvent(
+          pickup: trip(RideStatus.requested).pickup,
+          dropoff: trip(RideStatus.requested).dropoff,
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Requesting your ride'), findsOneWidget);
+      pointers.add('ride-123');
+      await tester.pump();
+      expect(find.text('Loading your ride'), findsOneWidget);
+      final phases = {
+        RideStatus.offered: 'Finding a driver',
+        RideStatus.accepted: 'Driver on the way',
+        RideStatus.arrived: 'Driver has arrived',
+        RideStatus.inProgress: 'Ride in progress',
+      };
+      for (final phase in phases.entries) {
+        snapshots.add(trip(phase.key));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text(phase.value), findsOneWidget);
+        expect(find.text('Search Rides'), findsNothing);
+      }
+
+      // The backend removes live data after saving history, without emitting
+      // a completed live snapshot. Exercise both removal notifications.
+      snapshots.add(null);
+      pointers.add(null);
+      await tester.pump();
+      // Stream cancellation can complete outside Flutter's fake clock.
+      await tester.runAsync(() async {
+        await Future<void>.delayed(Duration.zero);
+      });
+      await tester.pumpAndSettle();
+      expect(bloc.state, isA<TripCompleted>());
+      await tester.pump();
+      expect(find.text('Ride completed'), findsOneWidget);
+      await tester.ensureVisible(find.text('Back to Home'));
+      await tester.tap(find.text('Back to Home'));
+      await tester.pumpAndSettle();
+      expect(bloc.state, isA<TripInitial>());
+      expect(find.text('Search Rides'), findsOneWidget);
+      verify(() => repository.getCompletedTrip(rideId: 'ride-123')).called(1);
+    },
+  );
 }

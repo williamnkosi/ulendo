@@ -19,6 +19,7 @@ void main() {
   late MockTrips repository;
   late StreamController<String?> pointers;
   late StreamController<ActiveTrip?> trips;
+  late bool tripsWereListened;
   late TripManagementBloc bloc;
 
   ActiveTrip trip(RideStatus status, {String id = 'ride-123'}) => ActiveTrip(
@@ -44,7 +45,10 @@ void main() {
   setUp(() {
     repository = MockTrips();
     pointers = StreamController<String?>();
-    trips = StreamController<ActiveTrip?>();
+    tripsWereListened = false;
+    trips = StreamController<ActiveTrip?>(
+      onListen: () => tripsWereListened = true,
+    );
     when(() => repository.watchActiveRideId())
         .thenAnswer((_) => pointers.stream);
     when(() => repository.watchTrip(rideId: 'ride-123'))
@@ -58,6 +62,7 @@ void main() {
   tearDown(() async {
     if (!bloc.isClosed) await bloc.close();
     await pointers.close();
+    if (!tripsWereListened) trips.stream.listen((_) {});
     await trips.close();
   });
 
