@@ -1,6 +1,7 @@
 export { onUserCreatedFunction } from "./users/on_user_created_trigger";
 export { requestRideFunction } from "./rides/request_ride_callable";
 export { cancelRideFunction } from "./rides/cancel_ride_callable";
+export { declineRideFunction } from "./rides/decline_ride_callable";
 export { expireRideOffersFunction } from "./rides/expire_ride_offers_scheduled";
 export { acceptRideFunction } from "./rides/accept_ride_callable";
 export { arriveAtPickupFunction } from "./rides/arrive_at_pickup_callable";

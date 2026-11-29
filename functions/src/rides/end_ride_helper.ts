@@ -21,7 +21,8 @@ export function offerExpired(ride: RideData, now: number): boolean {
 // One commit records the outcome and releases only matching participant slots.
 export function endRide(
   current: RideState, ride: RideData,
-  status: RideStatusEnum.CANCELLED | RideStatusEnum.EXPIRED, now: number,
+  status: RideStatusEnum.CANCELLED | RideStatusEnum.EXPIRED |
+    RideStatusEnum.DECLINED, now: number,
 ): RideState {
   const ended = { ...ride, status, endedAt: now };
   delete ended.driverLocation;
@@ -79,7 +80,10 @@ export async function cancelRide(
 export async function expireRideOffers(db: Database = getDatabase()) {
   const candidates = Object.keys((await db.ref("active_rides")
     .orderByChild("status").equalTo(RideStatusEnum.OFFERED).get()).val() || {});
-  if (!candidates.length) return;
+  const offered = await db.ref("drivers").orderByChild("status")
+    .equalTo(DriverStatusEnum.OFFERED).get();
+  const offeredDrivers = Object.keys(offered.val() || {});
+  if (!candidates.length && !offeredDrivers.length) return;
   await db.ref().transaction((current: RideState | null) => {
     if (!current) return current;
     let next = current;
@@ -90,6 +94,56 @@ export async function expireRideOffers(db: Database = getDatabase()) {
         next = endRide(next, ride, RideStatusEnum.EXPIRED, now);
       }
     }
+    for (const id of offeredDrivers) {
+      const driver = next.drivers?.[id];
+      if (driver?.status !== DriverStatusEnum.OFFERED) continue;
+      const ride = driver.activeRideId ?
+        next.active_rides?.[driver.activeRideId] : undefined;
+      if (ride && ride.driverId === id &&
+        [RideStatusEnum.CANCELLED, RideStatusEnum.EXPIRED,
+          RideStatusEnum.DECLINED].includes(ride.status)) {
+        next = endRide(next, ride,
+          ride.status as RideStatusEnum.CANCELLED |
+          RideStatusEnum.EXPIRED | RideStatusEnum.DECLINED,
+          ride.endedAt ?? now);
+      } else if (!ride || ride.driverId !== id) {
+        // An orphaned offer is not proof of a usable assignment. Clear the
+        // stale slot and require an explicit online action to resume matching.
+        const cleaned = { ...driver, status: DriverStatusEnum.OFFLINE };
+        delete cleaned.activeRideId;
+        next = { ...next, drivers: { ...next.drivers, [id]: cleaned } };
+      }
+    }
     return next;
   }, undefined, false);
+}
+
+export async function declineRide(
+  uid: string, rideId: string, db: Database = getDatabase(),
+) {
+  let error: https.HttpsError | undefined;
+  const result = await db.ref().transaction((current: RideState | null) => {
+    error = undefined;
+    if (!current) return current;
+    const ride = current.active_rides?.[rideId];
+    if (!ride || ride.driverId !== uid) {
+      error = new https.HttpsError("permission-denied",
+        "Assigned driver only.");
+      return;
+    }
+    if (ride.status === RideStatusEnum.DECLINED) return current;
+    if (ride.status !== RideStatusEnum.OFFERED ||
+      current.drivers?.[uid]?.activeRideId !== rideId) {
+      error = new https.HttpsError("failed-precondition", "Offer unavailable.");
+      return;
+    }
+    return endRide(current, ride, RideStatusEnum.DECLINED, Date.now());
+  }, undefined, false);
+  if (error) throw error;
+  if (!result.committed ||
+    (result.snapshot.val() as RideState | null)
+      ?.active_rides?.[rideId]?.status !== RideStatusEnum.DECLINED) {
+    throw new https.HttpsError("failed-precondition", "Offer unavailable.");
+  }
+  return { rideId, status: RideStatusEnum.DECLINED };
 }

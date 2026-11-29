@@ -95,6 +95,22 @@ export async function matchDriver(
         data: { rideId: ride.rideId },
       });
     } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === "messaging/registration-token-not-registered" ||
+        code === "messaging/invalid-registration-token") {
+        await db.ref(`drivers/${selectedId}`).transaction(
+          (driver: DriverState | null) => {
+            if (!driver || driver.fcmToken !== token) return driver;
+            const cleaned = { ...driver };
+            delete cleaned.fcmToken;
+            delete cleaned.fcmTokenUpdatedAt;
+            return cleaned;
+          }, undefined, false,
+        ).catch((cleanupError) => {
+          logger.warn("Invalid notification token cleanup failed",
+            cleanupError);
+        });
+      }
       logger.warn("Ride offered; notification failed", {
         rideId: ride.rideId, error,
       });

@@ -9,6 +9,7 @@ export enum RideStatusEnum {
   COMPLETED = "completed",
   CANCELLED = "cancelled",
   EXPIRED = "expired",
+  DECLINED = "declined",
 }
 
 /** Live record at active_rides/{rideId}; timestamps are UTC Unix millis. */

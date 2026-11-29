@@ -322,3 +322,51 @@ test("concurrent completion saves once and old retries preserve newer assignment
     transitionRide("other", "ride-one", "in_progress", "completed", "completedAt"),
     (e) => e.code === "not-found");
 });
+
+const { declineRide } = require("../../lib/rides/end_ride_helper");
+
+test("decline ends the offer and repeated declines preserve a new assignment", async () => {
+  await matchDriver(ride(), matchingDb);
+  await assert.rejects(declineRide("other", "ride-one", offlineDb), (e) => e.code === "permission-denied");
+  await declineRide("near", "ride-one", offlineDb);
+  let current = await state();
+  assert.equal(current.active_rides["ride-one"].status, "declined");
+  assert.equal(current.drivers.near.activeRideId, undefined);
+  assert.equal(current.riderState?.["rider-one"]?.activeRideId, undefined);
+  await db.ref("drivers/near").update({ activeRideId: "new-ride", status: "busy" });
+  await declineRide("near", "ride-one", offlineDb);
+  current = await state();
+  assert.equal(current.drivers.near.activeRideId, "new-ride");
+  assert.equal(current.drivers.near.status, "busy");
+});
+
+test("decline racing acceptance leaves one consistent winner", async () => {
+  await matchDriver(ride(), matchingDb);
+  const results = await Promise.allSettled([
+    declineRide("near", "ride-one", offlineDb),
+    transitionRide("near", "ride-one", "offered", "accepted", "acceptedAt"),
+  ]);
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  const current = await state();
+  const accepted = current.active_rides["ride-one"].status === "accepted";
+  assert.equal(current.drivers.near.activeRideId, accepted ? "ride-one" : undefined);
+  assert.equal(current.drivers.near.status, accepted ? "busy" : "available");
+});
+
+test("offer cleanup clears orphaned slots but preserves accepted trips", async () => {
+  await db.ref().update({
+    "drivers/near/status": "offered", "drivers/near/activeRideId": "missing",
+  });
+  await expireRideOffers(offlineDb);
+  let current = await state();
+  assert.equal(current.drivers.near.status, "offline");
+  assert.equal(current.drivers.near.activeRideId, undefined);
+  await seed();
+  await matchDriver(ride(), matchingDb);
+  await transitionRide("near", "ride-one", "offered", "accepted", "acceptedAt");
+  await db.ref("drivers/near/status").set("offered");
+  await expireRideOffers(offlineDb);
+  current = await state();
+  assert.equal(current.drivers.near.activeRideId, "ride-one");
+  assert.equal(current.active_rides["ride-one"].status, "accepted");
+});
