@@ -22,21 +22,4 @@ sealed class TripManagementEvent with _$TripManagementEvent {
     String rideId,
     String message,
   ) = TripWatchFailedEvent;
-  const factory TripManagementEvent.accepted() = TripAcceptedEvent;
-  const factory TripManagementEvent.arrivingAtPickup() =
-      DriverArrivingAtPickupEvent;
-  const factory TripManagementEvent.arrivedAtPickup() =
-      DriverArrivedAtPickupEvent;
-  const factory TripManagementEvent.pickedUp() = PassengerPickedUpEvent;
-  const factory TripManagementEvent.arrivingAtDestination() =
-      DriverArrivingAtDestinationEvent;
-  const factory TripManagementEvent.arrivedAtDestination() =
-      DriverArrivedAtDestinationEvent;
-  const factory TripManagementEvent.complete() = CompleteTripEvent;
-  const factory TripManagementEvent.cancel() = CancelTripEvent;
-  const factory TripManagementEvent.updateDriverLocation() =
-      UpdateDriverLocationEvent;
-  const factory TripManagementEvent.updateEstimatedTime() =
-      UpdateEstimatedTimeEvent;
-  const factory TripManagementEvent.rate() = RateTripEvent;
 }

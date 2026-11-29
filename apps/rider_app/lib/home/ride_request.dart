@@ -178,17 +178,15 @@ class _RideRequestPageState extends State<_RideRequestForm> {
                 child: BlocBuilder<TripManagementBloc, TripManagementState>(
                   builder: (context, state) {
                     final isLoading = switch (state) {
-                      TripRequesting() || TripSearching() => true,
+                      TripRequesting() ||
+                      TripLoading() ||
+                      TripSearching() ||
+                      TripOffered() => true,
                       TripInitial() ||
                       TripAccepted() ||
-                      DriverEnRouteToPickup() ||
                       WaitingForPickup() ||
                       TripInProgress() ||
-                      DriverArrivingAtDestination() ||
-                      ArrivedAtDestination() ||
                       TripCompleted() ||
-                      RatingTrip() ||
-                      TripCancelled() ||
                       TripError() => false,
                     };
 

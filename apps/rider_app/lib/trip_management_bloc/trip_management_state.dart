@@ -1,6 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
-import 'package:ulendo_models/models/ride_request_result.dart';
 import 'package:ulendo_models/models/active_trip.dart';
+import 'package:ulendo_models/models/ride_status.dart';
 
 part 'trip_management_state.freezed.dart';
 
@@ -8,84 +8,52 @@ part 'trip_management_state.freezed.dart';
 sealed class TripManagementState with _$TripManagementState {
   const TripManagementState._();
 
-  const factory TripManagementState.initial({
-    String? activeRideId,
-    ActiveTrip? activeTrip,
-  }) = TripInitial;
-  const factory TripManagementState.requesting({
-    String? activeRideId,
-    ActiveTrip? activeTrip,
-  }) = TripRequesting;
-  const factory TripManagementState.searching({
-    String? activeRideId,
-    ActiveTrip? activeTrip,
-    required RideRequestResult ride,
-  }) = TripSearching;
-  const factory TripManagementState.accepted({
-    String? activeRideId,
-    ActiveTrip? activeTrip,
-    required RideRequestResult ride,
-  }) = TripAccepted;
-  const factory TripManagementState.enRouteToPickup({
-    String? activeRideId,
-    ActiveTrip? activeTrip,
-    required RideRequestResult ride,
-  }) = DriverEnRouteToPickup;
+  const factory TripManagementState.initial() = TripInitial;
+  const factory TripManagementState.requesting() = TripRequesting;
+  const factory TripManagementState.loading({required String rideId}) =
+      TripLoading;
+  const factory TripManagementState.searching({required ActiveTrip trip}) =
+      TripSearching;
+  const factory TripManagementState.offered({required ActiveTrip trip}) =
+      TripOffered;
+  const factory TripManagementState.accepted({required ActiveTrip trip}) =
+      TripAccepted;
   const factory TripManagementState.waitingForPickup({
-    String? activeRideId,
-    ActiveTrip? activeTrip,
-    required RideRequestResult ride,
+    required ActiveTrip trip,
   }) = WaitingForPickup;
-  const factory TripManagementState.inProgress({
-    String? activeRideId,
-    ActiveTrip? activeTrip,
-    required RideRequestResult ride,
-  }) = TripInProgress;
-  const factory TripManagementState.arrivingAtDestination({
-    String? activeRideId,
-    ActiveTrip? activeTrip,
-    required RideRequestResult ride,
-  }) = DriverArrivingAtDestination;
-  const factory TripManagementState.arrivedAtDestination({
-    String? activeRideId,
-    ActiveTrip? activeTrip,
-    required RideRequestResult ride,
-  }) = ArrivedAtDestination;
-  const factory TripManagementState.completed({
-    String? activeRideId,
-    ActiveTrip? activeTrip,
-    required RideRequestResult ride,
-  }) = TripCompleted;
-  const factory TripManagementState.rating({
-    String? activeRideId,
-    ActiveTrip? activeTrip,
-    required RideRequestResult ride,
-  }) = RatingTrip;
-  const factory TripManagementState.cancelled({
-    String? activeRideId,
-    ActiveTrip? activeTrip,
-    required RideRequestResult ride,
-  }) = TripCancelled;
+  const factory TripManagementState.inProgress({required ActiveTrip trip}) =
+      TripInProgress;
+  const factory TripManagementState.completed({required ActiveTrip trip}) =
+      TripCompleted;
   const factory TripManagementState.error({
-    String? activeRideId,
-    ActiveTrip? activeTrip,
     required String message,
-    RideRequestResult? ride,
+    String? rideId,
+    ActiveTrip? trip,
   }) = TripError;
 
-  /// Ride data belongs to the emitted state, including an active-trip error.
-  RideRequestResult? get currentRide => switch (this) {
-    TripInitial() || TripRequesting() => null,
-    TripSearching(:final ride) => ride,
-    TripAccepted(:final ride) => ride,
-    DriverEnRouteToPickup(:final ride) => ride,
-    WaitingForPickup(:final ride) => ride,
-    TripInProgress(:final ride) => ride,
-    DriverArrivingAtDestination(:final ride) => ride,
-    ArrivedAtDestination(:final ride) => ride,
-    TripCompleted(:final ride) => ride,
-    RatingTrip(:final ride) => ride,
-    TripCancelled(:final ride) => ride,
-    TripError(:final ride) => ride,
+  static TripManagementState fromTrip(ActiveTrip trip) => switch (trip.status) {
+    RideStatus.requested => TripSearching(trip: trip),
+    RideStatus.offered => TripOffered(trip: trip),
+    RideStatus.accepted => TripAccepted(trip: trip),
+    RideStatus.arrived => WaitingForPickup(trip: trip),
+    RideStatus.inProgress => TripInProgress(trip: trip),
+    RideStatus.completed => TripCompleted(trip: trip),
+  };
+
+  ActiveTrip? get activeTrip => switch (this) {
+    TripInitial() || TripRequesting() || TripLoading() => null,
+    TripSearching(:final trip) => trip,
+    TripOffered(:final trip) => trip,
+    TripAccepted(:final trip) => trip,
+    WaitingForPickup(:final trip) => trip,
+    TripInProgress(:final trip) => trip,
+    TripCompleted(:final trip) => trip,
+    TripError(:final trip) => trip,
+  };
+
+  String? get activeRideId => switch (this) {
+    TripLoading(:final rideId) => rideId,
+    TripError(:final rideId, :final trip) => rideId ?? trip?.rideId,
+    _ => activeTrip?.rideId,
   };
 }
