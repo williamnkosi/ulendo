@@ -36,6 +36,10 @@ void main() {
         .thenReturn(rideReference);
     when(() => locationReference.update(any())).thenAnswer((_) async {});
     when(() => rideReference.update(any())).thenAnswer((_) async {});
+    when(() => locationReference.path)
+        .thenReturn('drivers/driver-123/location');
+    when(() => rideReference.path)
+        .thenReturn('active_rides/ride-123/driverLocation');
     when(() => position.latitude).thenReturn(0);
     when(() => position.longitude).thenReturn(1);
     service = LocationService(
