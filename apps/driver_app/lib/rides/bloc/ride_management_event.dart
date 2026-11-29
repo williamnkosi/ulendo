@@ -1,74 +1,21 @@
 part of 'ride_management_bloc.dart';
 
-/// Base class for all RideManagement events
-abstract class RideManagementEvent extends Equatable {
-  const RideManagementEvent();
-
-  @override
-  List<Object?> get props => [];
-}
-
-/// Toggle driver status to online
-class GoOnlineEvent extends RideManagementEvent {
-  const GoOnlineEvent();
-}
-
-/// Toggle driver status to offline
-class GoOfflineEvent extends RideManagementEvent {
-  const GoOfflineEvent();
-}
-
-/// A new ride has been offered to the driver
-class RideOfferReceivedEvent extends RideManagementEvent {
-  final RideNotificationMessage notification;
-
-  const RideOfferReceivedEvent({required this.notification});
-
-  @override
-  List<Object?> get props => [notification];
-}
-
-/// Driver accepts the ride offer
-class AcceptRideEvent extends RideManagementEvent {
-  const AcceptRideEvent();
-}
-
-/// Driver has arrived at the pickup location
-class ArrivedAtPickupEvent extends RideManagementEvent {
-  const ArrivedAtPickupEvent();
-}
-
-/// Passenger has been picked up
-class PassengerPickedUpEvent extends RideManagementEvent {
-  const PassengerPickedUpEvent();
-}
-
-/// Driver has arrived at the destination
-class ArrivedAtDestinationEvent extends RideManagementEvent {
-  const ArrivedAtDestinationEvent();
-}
-
-/// Ride has been completed
-class CompleteRideEvent extends RideManagementEvent {
-  const CompleteRideEvent();
-}
-
-/// Update driver's current location
-class UpdateLocationEvent extends RideManagementEvent {
-  final LocationData currentLocation;
-
-  const UpdateLocationEvent(this.currentLocation);
-
-  @override
-  List<Object?> get props => [currentLocation];
-}
-
-/// Update estimated time to destination
-class UpdateEstimatedTimeEvent extends RideManagementEvent {
-  final double estimatedTime;
-
-  const UpdateEstimatedTimeEvent(this.estimatedTime);
-
-  @override
-  List<Object?> get props => [estimatedTime];
+@freezed
+sealed class RideManagementEvent with _$RideManagementEvent {
+  const factory RideManagementEvent.goOnline() = GoOnlineEvent;
+  const factory RideManagementEvent.goOffline() = GoOfflineEvent;
+  const factory RideManagementEvent.accept() = AcceptRideEvent;
+  const factory RideManagementEvent.arrive() = ArrivedAtPickupEvent;
+  const factory RideManagementEvent.start() = PassengerPickedUpEvent;
+  const factory RideManagementEvent.complete() = CompleteRideEvent;
+  const factory RideManagementEvent.updateLocation(
+    LocationData currentLocation,
+  ) = UpdateLocationEvent;
+  const factory RideManagementEvent.retrySync() = RetrySyncEvent;
+  const factory RideManagementEvent.sessionChanged(
+    DriverSession session,
+    int revision,
+  ) = _SessionChanged;
+  const factory RideManagementEvent.syncFailed(String message, int revision) =
+      _SyncFailed;
 }

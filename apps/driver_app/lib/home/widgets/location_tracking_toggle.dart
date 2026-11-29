@@ -25,17 +25,19 @@ class LocationTrackingToggle extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8.0),
             child: Center(
               child: GestureDetector(
-                onTap: () {
-                  if (isOnline) {
-                    context.read<RideManagementBloc>().add(
-                      const GoOfflineEvent(),
-                    );
-                  } else {
-                    context.read<RideManagementBloc>().add(
-                      const GoOnlineEvent(),
-                    );
-                  }
-                },
+                onTap: !context.read<RideManagementBloc>().canChangeAvailability
+                    ? null
+                    : () {
+                        if (isOnline) {
+                          context.read<RideManagementBloc>().add(
+                            const GoOfflineEvent(),
+                          );
+                        } else {
+                          context.read<RideManagementBloc>().add(
+                            const GoOnlineEvent(),
+                          );
+                        }
+                      },
                 child: Tooltip(
                   message: isOnline ? 'Go offline' : 'Go online',
                   child: Container(

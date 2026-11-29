@@ -272,7 +272,9 @@ class _RideCompletedScreenState extends State<RideCompletedScreen>
         _detailItem(
           context,
           'Ride ID',
-          state.rideId.substring(0, 8).toUpperCase(),
+          state.rideId
+              .substring(0, state.rideId.length.clamp(0, 8))
+              .toUpperCase(),
         ),
         _detailItem(context, 'Status', 'Completed'),
         _detailItem(

@@ -37,6 +37,7 @@ class DriverShell extends StatefulWidget {
 
 class _DriverShellState extends State<DriverShell> {
   int _selectedIndex = 0;
+  MaterialPageRoute<void>? _offerRoute;
   late NotificationHubBloc _notificationHubBloc;
 
   @override
@@ -96,44 +97,27 @@ class _DriverShellState extends State<DriverShell> {
         ),
       ],
       child: BlocListener<RideManagementBloc, RideManagementState>(
-        listenWhen: (previous, current) {
-          final isTransitionToOffered =
-              current is RideOffered &&
-              (previous is! RideOffered ||
-                  previous.notification.rideId != current.notification.rideId);
-          _logger.d(
-            'BlocListener: previous=$previous, current=$current, isTransitionToOffered=$isTransitionToOffered',
-          );
-          return isTransitionToOffered;
-        },
         listener: (context, state) {
-          _logger.i('Listener called with state: $state');
-          if (state is RideOffered) {
-            _logger.i('RideOffered state detected, navigating to ride details');
-            _logger.d('Context: $context');
-            _logger.d('Navigator state: ${Navigator.of(context).mounted}');
-
-            Future.delayed(const Duration(milliseconds: 100), () {
-              try {
-                _logger.i('About to push RideDetailsPage');
-                final rideManagementBloc = BlocProvider.of<RideManagementBloc>(
-                  context,
-                );
-                final result = Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (context) =>
-                        BlocProvider<RideManagementBloc>.value(
-                          value: rideManagementBloc,
-                          child: const RideDetailsPage(),
-                        ),
-                  ),
-                );
-                _logger.i('Navigation push result: $result');
-              } catch (e, stackTrace) {
-                _logger.e('Navigation error: $e\nStackTrace: $stackTrace');
-              }
-            });
+          if (state is! RideOffered) {
+            final route = _offerRoute;
+            _offerRoute = null;
+            if (route != null && route.isActive) {
+              Navigator.of(context).removeRoute(route);
+            }
+            return;
           }
+          if (_offerRoute != null) return;
+          final bloc = context.read<RideManagementBloc>();
+          final route = MaterialPageRoute<void>(
+            builder: (_) => BlocProvider<RideManagementBloc>.value(
+              value: bloc,
+              child: const RideDetailsPage(),
+            ),
+          );
+          _offerRoute = route;
+          Navigator.of(context).push(route).whenComplete(() {
+            if (identical(_offerRoute, route)) _offerRoute = null;
+          });
         },
         child: Scaffold(
           body: _generatePage(),

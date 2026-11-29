@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -7,7 +5,10 @@ import 'package:ulendo_models/models/ride_command.dart';
 import 'package:ulendo_models/models/ride_status.dart';
 import 'package:ulendo_models/models/driver_availability_command.dart';
 import 'package:ulendo_models/models/driver_status.dart';
-import 'package:ulendo_models/models/ride_notification_message.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:ulendo_models/models/active_trip.dart';
+
+typedef DriverAssignment = ({DriverStatus status, String? rideId});
 
 /// A backend command failed or returned an unexpected result.
 class RideManagementException implements Exception {
@@ -26,99 +27,102 @@ class RideManagementService {
   final FirebaseFunctions? _functions;
   final FirebaseDatabase? _database;
   final FirebaseAuth? _auth;
+  final FirebaseFirestore? _firestore;
 
   RideManagementService({
     FirebaseFunctions? functions,
     FirebaseDatabase? database,
     FirebaseAuth? auth,
+    FirebaseFirestore? firestore,
   }) : _functions = functions,
        _database = database,
-       _auth = auth;
+       _auth = auth,
+       _firestore = firestore;
 
-  /// Follow assignment changes and emit each offered ride once, without FCM.
-  Stream<RideNotificationMessage> watchRideOffers() {
-    late StreamController<RideNotificationMessage> output;
-    StreamSubscription<DatabaseEvent>? pointerSubscription;
-    StreamSubscription<DatabaseEvent>? rideSubscription;
-    String? activeId;
-    String? offeredId;
-    var generation = 0;
-    var closed = false;
-
-    void fail(Object error, StackTrace stack) {
-      if (!closed) output.addError(error, stack);
-    }
-
-    output = StreamController<RideNotificationMessage>(
-      onListen: () {
-        final uid = (_auth ?? FirebaseAuth.instance).currentUser?.uid;
-        if (uid == null) {
-          output.addError(RideManagementException('Driver not authenticated'));
-          return;
-        }
-        final db = _database ?? FirebaseDatabase.instance;
-        pointerSubscription = db
-            .ref('drivers/$uid/activeRideId')
-            .onValue
-            .listen((event) async {
-              try {
-                final id = event.snapshot.value;
-                if (id != null &&
-                    (id is! String ||
-                        !RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(id))) {
-                  throw RideManagementException('Invalid active ride ID');
-                }
-                if (id == activeId) return;
-                activeId = id as String?;
-                offeredId = null;
-                final token = ++generation;
-                final previous = rideSubscription;
-                rideSubscription = null;
-                await previous?.cancel();
-                if (closed || token != generation || id == null) return;
-                rideSubscription = db
-                    .ref('active_rides/$id')
-                    .onValue
-                    .listen(
-                      (rideEvent) {
-                        if (closed || token != generation) return;
-                        final data = rideEvent.snapshot.value;
-                        if (data == null) return;
-                        if (data is! Map ||
-                            data['rideId'] != id ||
-                            data['driverId'] != uid) {
-                          output.addError(
-                            RideManagementException(
-                              'Ride does not match the driver assignment',
-                            ),
-                          );
-                          return;
-                        }
-                        if (RideStatus.fromWire(data['status']) !=
-                                RideStatus.offered ||
-                            offeredId == id)
-                          return;
-                        offeredId = id;
-                        output.add(RideNotificationMessage(rideId: id));
-                      },
-                      onError: (Object error, StackTrace stack) {
-                        if (token == generation) fail(error, stack);
-                      },
-                    );
-              } catch (error, stack) {
-                fail(error, stack);
-              }
-            }, onError: fail);
-      },
-      onCancel: () async {
-        closed = true;
-        generation++;
-        await pointerSubscription?.cancel();
-        await rideSubscription?.cancel();
-      },
-    );
-    return output.stream;
+  String get _uid {
+    final uid = (_auth ?? FirebaseAuth.instance).currentUser?.uid;
+    if (uid == null) throw RideManagementException('Driver not authenticated');
+    return uid;
   }
+
+  Stream<bool> watchConnection() => (_database ?? FirebaseDatabase.instance)
+      .ref('.info/connected')
+      .onValue
+      .map((event) => event.snapshot.value == true)
+      .distinct();
+
+  /// Read status and pointer together so availability never races assignment.
+  Stream<DriverAssignment> watchDriver() async* {
+    yield* (_database ?? FirebaseDatabase.instance)
+        .ref('drivers/$_uid')
+        .onValue
+        .map((event) {
+          final value = event.snapshot.value;
+          if (value == null) {
+            return (status: DriverStatus.offline, rideId: null);
+          }
+          if (value is! Map) {
+            throw const FormatException('Invalid driver record');
+          }
+          final status = DriverStatus.fromWire(value['status']);
+          final id = value['activeRideId'];
+          if (status == null && value['status'] != null) {
+            throw const FormatException('Unknown driver status');
+          }
+          if (id != null && (id is! String || !_validId(id))) {
+            throw const FormatException('Invalid active ride ID');
+          }
+          final availability = status ?? DriverStatus.offline;
+          if (id == null &&
+              (availability == DriverStatus.busy ||
+                  availability == DriverStatus.offered)) {
+            throw const FormatException('Assigned driver is missing a ride ID');
+          }
+          return (status: availability, rideId: id as String?);
+        })
+        .distinct();
+  }
+
+  Stream<ActiveTrip?> watchTrip(String rideId) async* {
+    if (!_validId(rideId)) throw const FormatException('Invalid ride ID');
+    final uid = _uid;
+    yield* (_database ?? FirebaseDatabase.instance)
+        .ref('active_rides/$rideId')
+        .onValue
+        .map((event) {
+          if (event.snapshot.value == null) return null;
+          final trip = ActiveTrip.fromWire(event.snapshot.value);
+          if (trip.rideId != rideId ||
+              trip.driverId != uid ||
+              trip.status == RideStatus.requested) {
+            throw const FormatException(
+              'Ride does not match this driver assignment',
+            );
+          }
+          // GPS publication must not reload routes or reopen offers.
+          return trip.copyWith(driverLocation: null);
+        })
+        .distinct();
+  }
+
+  Future<ActiveTrip?> getCompletedTrip(String rideId) async {
+    if (!_validId(rideId)) throw const FormatException('Invalid ride ID');
+    final uid = _uid;
+    final snapshot = await (_firestore ?? FirebaseFirestore.instance)
+        .collection('rides')
+        .doc(rideId)
+        .get(const GetOptions(source: Source.server));
+    if (!snapshot.exists) return null;
+    final trip = ActiveTrip.fromWire(snapshot.data());
+    if (trip.rideId != rideId ||
+        trip.driverId != uid ||
+        trip.status != RideStatus.completed) {
+      throw const FormatException('Invalid completed driver trip');
+    }
+    return trip;
+  }
+
+  bool _validId(String id) => RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(id);
 
   Future<void> goOnline() =>
       _runAvailabilityCommand(DriverAvailabilityCommand.goOnline);
@@ -180,26 +184,6 @@ class RideManagementService {
         error.message ?? 'Unable to update ride',
         code: error.code,
       );
-    }
-  }
-
-  Future<Map<String, dynamic>?> getRideDetails(String rideId) async {
-    try {
-      final uid = (_auth ?? FirebaseAuth.instance).currentUser?.uid;
-      if (uid == null)
-        throw RideManagementException('Driver not authenticated');
-      final db = _database ?? FirebaseDatabase.instance;
-      final snapshot = await db.ref('active_rides/$rideId').get();
-      if (!snapshot.exists) return null;
-      final pointer = await db.ref('drivers/$uid/activeRideId').get();
-      final data = Map<String, dynamic>.from(snapshot.value as Map);
-      if (pointer.value != rideId ||
-          data['driverId'] != uid ||
-          RideStatus.fromWire(data['status']) != RideStatus.offered)
-        return null;
-      return data;
-    } catch (_) {
-      throw RideManagementException('Unable to load ride details');
     }
   }
 }
