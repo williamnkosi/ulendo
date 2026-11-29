@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../trip_management_bloc/trip_management_state.dart';
+import 'trip_map.dart';
 
 /// Displays only progress confirmed by the backend.
 class TripStatusView extends StatelessWidget {
@@ -79,6 +80,15 @@ class TripStatusView extends StatelessWidget {
           Text(message),
           if (trip != null) ...[
             const SizedBox(height: 24),
+            SizedBox(
+              height: 280,
+              child: TripMap(key: ValueKey(trip.rideId), trip: trip),
+            ),
+            if (trip.driverId != null && trip.driverLocation == null)
+              const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: Text('Waiting for your driver’s location…'),
+              ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.trip_origin),
