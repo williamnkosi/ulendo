@@ -6,10 +6,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:google_places_autocomplete_text_field/google_places_autocomplete_text_field.dart'
+    as places;
 import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart'
     as maps;
 import 'package:rider_app/home/trip_status_view.dart';
 import 'package:rider_app/home/ride_request.dart';
+import 'package:rider_app/home/ride_locations_cubit.dart';
 import 'package:rider_app/trip_management_bloc/trip_management_bloc.dart';
 import 'package:rider_app/trip_management_bloc/trip_management_event.dart';
 import 'package:rider_app/trip_management_bloc/trip_management_repository.dart';
@@ -273,6 +276,94 @@ void main() {
       expect(find.text('Waiting for your driver’s location…'), findsNothing);
     }
   });
+
+  testWidgets(
+    'failed requests retain locations and a persistent retry action',
+    (tester) async {
+      dotenv.loadFromString(envString: 'GOOGLE_PLACES_API_KEY=test');
+      final repository = MockTrips();
+      final pointers = StreamController<String?>();
+      final snapshots = StreamController<ActiveTrip?>();
+      final firstRequest = Completer<RideRequestResult>();
+      final retry = Completer<RideRequestResult>();
+      const pickup = Location(lat: 0, lng: 0, address: 'Pickup address');
+      const dropoff = Location(lat: 1, lng: 1, address: 'Destination address');
+      when(() => repository.watchActiveRideId())
+          .thenAnswer((_) => pointers.stream);
+      when(() => repository.watchTrip(rideId: 'ride-123'))
+          .thenAnswer((_) => snapshots.stream);
+      when(() => repository.requestTrip(pickup: pickup, dropoff: dropoff))
+          .thenAnswer((_) => firstRequest.future);
+      final bloc = TripManagementBloc(repository: repository);
+      addTearDown(() async {
+        await bloc.close();
+        await pointers.close();
+        await snapshots.close();
+        dotenv.clean();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BlocProvider.value(value: bloc, child: const RideRequestPage()),
+        ),
+      );
+      final fields = find.byType(places.GooglePlacesAutoCompleteTextFormField);
+      final pickupField = tester
+          .widget<places.GooglePlacesAutoCompleteTextFormField>(fields.at(0));
+      final dropoffField = tester
+          .widget<places.GooglePlacesAutoCompleteTextFormField>(fields.at(1));
+      final pickupPrediction = places.Prediction(
+        description: pickup.address,
+        lat: '0',
+        lng: '0',
+      );
+      final dropoffPrediction = places.Prediction(
+        description: dropoff.address,
+        lat: '1',
+        lng: '1',
+      );
+      pickupField.onSuggestionClicked!(pickupPrediction);
+      pickupField.onPredictionWithCoordinatesReceived!(pickupPrediction);
+      dropoffField.onSuggestionClicked!(dropoffPrediction);
+      dropoffField.onPredictionWithCoordinatesReceived!(dropoffPrediction);
+      await tester.pump();
+      final locations = tester.element(fields.first).read<RideLocationsCubit>();
+      await tester.tap(find.text('Search Rides'));
+      await tester.pump();
+      expect(find.text('Requesting your ride'), findsOneWidget);
+      expect(find.text('Search Rides'), findsNothing);
+      firstRequest.completeError(StateError('Offline'));
+      await tester.pumpAndSettle();
+      expect(find.text('Retry request'), findsOneWidget);
+      expect(find.textContaining('Your locations are saved'), findsOneWidget);
+      expect(
+        tester.element(fields.first).read<RideLocationsCubit>(),
+        same(locations),
+      );
+      expect(pickupField.textEditingController!.text, pickup.address);
+      expect(dropoffField.textEditingController!.text, dropoff.address);
+      expect(locations.request?.pickup, pickup);
+      expect(locations.request?.dropoff, dropoff);
+      await tester.pump(const Duration(seconds: 8));
+      expect(find.textContaining('Your locations are saved'), findsOneWidget);
+      when(() => repository.requestTrip(pickup: pickup, dropoff: dropoff))
+          .thenAnswer((_) => retry.future);
+      await tester.tap(find.text('Retry request'));
+      await tester.pump();
+      expect(find.text('Retry request'), findsNothing);
+      verify(() => repository.requestTrip(pickup: pickup, dropoff: dropoff))
+          .called(2);
+      // An assignment can arrive before the command response.
+      pointers.add('ride-123');
+      await tester.pump();
+      snapshots.add(trip(RideStatus.offered));
+      await tester.pump();
+      retry.completeError(StateError('Response lost'));
+      await tester.pump();
+      expect(find.text('Finding a driver'), findsOneWidget);
+      expect(find.textContaining('Your locations are saved'), findsNothing);
+      expect(bloc.state, isA<TripOffered>());
+    },
+  );
 
   testWidgets(
     'request screen recovers failed completion lookup through retry and home',
