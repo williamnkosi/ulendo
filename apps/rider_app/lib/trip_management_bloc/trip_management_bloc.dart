@@ -1,5 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:logger/logger.dart';
+import 'package:ulendo_models/models/ride_request_result.dart';
+import 'package:ulendo_models/models/ride_status.dart';
 
 import 'trip_management_repository.dart';
 import 'trip_management_event.dart';
@@ -7,7 +9,8 @@ import 'trip_management_state.dart';
 
 /// BLoC for managing the entire rider trip lifecycle
 /// Handles rider state transitions from initial → searching → accepted → in progress → completed
-class TripManagementBloc extends Bloc<TripManagementEvent, TripManagementState> {
+class TripManagementBloc
+    extends Bloc<TripManagementEvent, TripManagementState> {
   final TripManagementRepository _repository;
   final Logger _logger = Logger(
     printer: PrefixPrinter(
@@ -20,8 +23,8 @@ class TripManagementBloc extends Bloc<TripManagementEvent, TripManagementState> 
   );
 
   TripManagementBloc({required TripManagementRepository repository})
-      : _repository = repository,
-        super(const TripInitial()) {
+    : _repository = repository,
+      super(const TripInitial()) {
     on<RequestTripEvent>(_onRequestTrip);
     on<TripAcceptedEvent>(_onTripAccepted);
     on<DriverArrivingAtPickupEvent>(_onDriverArrivingAtPickup);
@@ -41,18 +44,23 @@ class TripManagementBloc extends Bloc<TripManagementEvent, TripManagementState> 
     RequestTripEvent event,
     Emitter<TripManagementState> emit,
   ) async {
-    emit(const TripSearching());
+    if (state is TripRequesting || state.currentRide != null) return;
+    emit(const TripRequesting());
     try {
-      _logger.i('Requesting trip from ${event.pickup.address} to ${event.dropoff.address}');
-      await _repository.requestTrip(
+      _logger.i(
+        'Requesting trip from ${event.pickup.address} to ${event.dropoff.address}',
+      );
+      final ride = await _repository.requestTrip(
         pickup: event.pickup,
         dropoff: event.dropoff,
       );
-      _logger.i('Trip requested successfully');
-      // Stay in searching state while waiting for driver acceptance
+      if (emit.isDone) return;
+      emit(TripSearching(ride: ride));
+      _logger.i('Trip requested successfully: ${ride.rideId}');
     } catch (e) {
       _logger.e('Error requesting trip', error: e);
-      emit(TripError(message: e.toString()));
+      if (emit.isDone) return;
+      emit(TripError(message: e.toString(), ride: state.currentRide));
     }
   }
 
@@ -63,10 +71,19 @@ class TripManagementBloc extends Bloc<TripManagementEvent, TripManagementState> 
   ) async {
     try {
       _logger.i('Trip accepted by driver');
-      emit(const TripAccepted());
+      final ride = state.currentRide;
+      if (ride == null) return;
+      emit(
+        TripAccepted(
+          ride: RideRequestResult(
+            rideId: ride.rideId,
+            status: RideStatus.accepted,
+          ),
+        ),
+      );
     } catch (e) {
       _logger.e('Error handling trip acceptance', error: e);
-      emit(TripError(message: e.toString()));
+      emit(TripError(message: e.toString(), ride: state.currentRide));
     }
   }
 
@@ -77,10 +94,19 @@ class TripManagementBloc extends Bloc<TripManagementEvent, TripManagementState> 
   ) async {
     try {
       _logger.i('Driver arriving at pickup');
-      emit(const DriverEnRouteToPickup());
+      final ride = state.currentRide;
+      if (ride == null) return;
+      emit(
+        DriverEnRouteToPickup(
+          ride: RideRequestResult(
+            rideId: ride.rideId,
+            status: RideStatus.accepted,
+          ),
+        ),
+      );
     } catch (e) {
       _logger.e('Error handling driver arriving at pickup', error: e);
-      emit(TripError(message: e.toString()));
+      emit(TripError(message: e.toString(), ride: state.currentRide));
     }
   }
 
@@ -91,10 +117,19 @@ class TripManagementBloc extends Bloc<TripManagementEvent, TripManagementState> 
   ) async {
     try {
       _logger.i('Driver has arrived at pickup location');
-      emit(const WaitingForPickup());
+      final ride = state.currentRide;
+      if (ride == null) return;
+      emit(
+        WaitingForPickup(
+          ride: RideRequestResult(
+            rideId: ride.rideId,
+            status: RideStatus.arrived,
+          ),
+        ),
+      );
     } catch (e) {
       _logger.e('Error handling driver arrived at pickup', error: e);
-      emit(TripError(message: e.toString()));
+      emit(TripError(message: e.toString(), ride: state.currentRide));
     }
   }
 
@@ -105,10 +140,19 @@ class TripManagementBloc extends Bloc<TripManagementEvent, TripManagementState> 
   ) async {
     try {
       _logger.i('Passenger picked up');
-      emit(const TripInProgress());
+      final ride = state.currentRide;
+      if (ride == null) return;
+      emit(
+        TripInProgress(
+          ride: RideRequestResult(
+            rideId: ride.rideId,
+            status: RideStatus.inProgress,
+          ),
+        ),
+      );
     } catch (e) {
       _logger.e('Error handling passenger picked up', error: e);
-      emit(TripError(message: e.toString()));
+      emit(TripError(message: e.toString(), ride: state.currentRide));
     }
   }
 
@@ -119,10 +163,19 @@ class TripManagementBloc extends Bloc<TripManagementEvent, TripManagementState> 
   ) async {
     try {
       _logger.i('Driver arriving at destination');
-      emit(const DriverArrivingAtDestination());
+      final ride = state.currentRide;
+      if (ride == null) return;
+      emit(
+        DriverArrivingAtDestination(
+          ride: RideRequestResult(
+            rideId: ride.rideId,
+            status: RideStatus.inProgress,
+          ),
+        ),
+      );
     } catch (e) {
       _logger.e('Error handling driver arriving at destination', error: e);
-      emit(TripError(message: e.toString()));
+      emit(TripError(message: e.toString(), ride: state.currentRide));
     }
   }
 
@@ -133,10 +186,19 @@ class TripManagementBloc extends Bloc<TripManagementEvent, TripManagementState> 
   ) async {
     try {
       _logger.i('Driver has arrived at destination');
-      emit(const ArrivedAtDestination());
+      final ride = state.currentRide;
+      if (ride == null) return;
+      emit(
+        ArrivedAtDestination(
+          ride: RideRequestResult(
+            rideId: ride.rideId,
+            status: RideStatus.inProgress,
+          ),
+        ),
+      );
     } catch (e) {
       _logger.e('Error handling driver arrived at destination', error: e);
-      emit(TripError(message: e.toString()));
+      emit(TripError(message: e.toString(), ride: state.currentRide));
     }
   }
 
@@ -147,10 +209,19 @@ class TripManagementBloc extends Bloc<TripManagementEvent, TripManagementState> 
   ) async {
     try {
       _logger.i('Trip completed, waiting for rating');
-      emit(const RatingTrip());
+      final ride = state.currentRide;
+      if (ride == null) return;
+      emit(
+        RatingTrip(
+          ride: RideRequestResult(
+            rideId: ride.rideId,
+            status: RideStatus.completed,
+          ),
+        ),
+      );
     } catch (e) {
       _logger.e('Error completing trip', error: e);
-      emit(TripError(message: e.toString()));
+      emit(TripError(message: e.toString(), ride: state.currentRide));
     }
   }
 
@@ -161,10 +232,12 @@ class TripManagementBloc extends Bloc<TripManagementEvent, TripManagementState> 
   ) async {
     try {
       _logger.i('Trip cancelled');
-      emit(const TripCancelled());
+      final ride = state.currentRide;
+      if (ride == null) return;
+      emit(TripCancelled(ride: ride));
     } catch (e) {
       _logger.e('Error cancelling trip', error: e);
-      emit(TripError(message: e.toString()));
+      emit(TripError(message: e.toString(), ride: state.currentRide));
     }
   }
 
@@ -201,10 +274,19 @@ class TripManagementBloc extends Bloc<TripManagementEvent, TripManagementState> 
   ) async {
     try {
       _logger.i('Trip rated');
-      emit(const TripCompleted());
+      final ride = state.currentRide;
+      if (ride == null) return;
+      emit(
+        TripCompleted(
+          ride: RideRequestResult(
+            rideId: ride.rideId,
+            status: RideStatus.completed,
+          ),
+        ),
+      );
     } catch (e) {
       _logger.e('Error rating trip', error: e);
-      emit(TripError(message: e.toString()));
+      emit(TripError(message: e.toString(), ride: state.currentRide));
     }
   }
 }
