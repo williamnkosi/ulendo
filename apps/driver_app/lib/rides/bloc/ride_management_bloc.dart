@@ -36,6 +36,7 @@ class RideManagementBloc
     on<_SyncFailed>((event, emit) {
       if (event.revision == _revision) {
         _synchronized = false;
+        _availabilityTarget = null;
         emit(SyncFailure(event.message));
       }
     });
@@ -83,15 +84,18 @@ class RideManagementBloc
   int _listenerVersion = 0;
   bool _synchronized = false;
   bool _commandPending = false;
+  bool? _availabilityTarget;
 
   bool get isOnline =>
       _session != null && _session!.availability != DriverStatus.offline;
-  bool get canChangeAvailability => _synchronized && _session?.rideId == null;
+  bool get canChangeAvailability =>
+      _synchronized && _session?.rideId == null && _availabilityTarget == null;
 
   Future<void> _listen() async {
     final version = ++_listenerVersion;
     _revision++;
     _synchronized = false;
+    _availabilityTarget = null;
     await _sessionSubscription?.cancel();
     if (isClosed || version != _listenerVersion) return;
     _sessionSubscription = _repository.watchSession().listen(
@@ -155,6 +159,13 @@ class RideManagementBloc
       _completed = null;
     }
     _session = event.session;
+    if (event.session.rideId != null ||
+        (_availabilityTarget == true &&
+            event.session.availability == DriverStatus.available) ||
+        (_availabilityTarget == false &&
+            event.session.availability == DriverStatus.offline)) {
+      _availabilityTarget = null;
+    }
     final trip = event.session.trip;
     if (trip != null) {
       _lastTrip = trip;
@@ -253,6 +264,15 @@ class RideManagementBloc
       return;
     }
     if (trip == null) {
+      if (_availabilityTarget case final target?) {
+        emit(
+          AvailabilityChanging(
+            goingOnline: target,
+            currentLocation: _currentLocation,
+          ),
+        );
+        return;
+      }
       if (_completed case final completed?) {
         emit(
           RideCompleted(
@@ -337,6 +357,13 @@ class RideManagementBloc
   ) async {
     if (!canChangeAvailability || _commandPending) return;
     _commandPending = true;
+    _availabilityTarget = online;
+    emit(
+      AvailabilityChanging(
+        goingOnline: online,
+        currentLocation: _currentLocation,
+      ),
+    );
     final revision = _revision;
     try {
       if (online) {
@@ -354,6 +381,7 @@ class RideManagementBloc
       // The stream, rather than the acknowledgement, updates lifecycle state.
     } catch (_) {
       if (revision == _revision && !emit.isDone) {
+        _availabilityTarget = null;
         emit(
           const RideManagementError(
             'Unable to change availability. Please retry.',

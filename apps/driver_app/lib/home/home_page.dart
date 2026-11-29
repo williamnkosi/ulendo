@@ -92,6 +92,11 @@ class _DriverHomePageState extends State<DriverHomePage> {
                   if (rideState is Offline) {
                     return const DriverOfflineScreen();
                   }
+                  if (rideState is AvailabilityChanging) {
+                    return rideState.goingOnline
+                        ? const DriverOfflineScreen()
+                        : const LiveLocationMap();
+                  }
                   // Show generic route map for pickup navigation
                   if (rideState is EnRouteToPickup) {
                     return GenericRouteMap(

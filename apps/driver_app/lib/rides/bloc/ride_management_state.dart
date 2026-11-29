@@ -5,6 +5,10 @@ sealed class RideManagementState with _$RideManagementState {
   const factory RideManagementState.synchronizing() = Synchronizing;
   const factory RideManagementState.syncFailure(String message) = SyncFailure;
   const factory RideManagementState.offline() = Offline;
+  const factory RideManagementState.changingAvailability({
+    required bool goingOnline,
+    LocationData? currentLocation,
+  }) = AvailabilityChanging;
   const factory RideManagementState.online({LocationData? currentLocation}) =
       Online;
   const factory RideManagementState.offered({

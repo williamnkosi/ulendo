@@ -129,6 +129,7 @@ class _LiveLocationMapState extends State<LiveLocationMap> {
 
   dynamic _getCurrentLocationFromState(RideManagementState state) {
     if (state is Online) return state.currentLocation;
+    if (state is AvailabilityChanging) return state.currentLocation;
     if (state is RideOffered) return state.currentLocation;
     if (state is RideAcceptanceLoading) return state.currentLocation;
     if (state is EnRouteToPickup) return state.currentLocation;
