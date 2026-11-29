@@ -33,6 +33,15 @@ test("happy-path commands share one ride, archive it, and release participants",
       async update(updates) {
         for (const [key, value] of Object.entries(updates)) write(key, value);
       },
+      async transaction(change) {
+        assert.equal(path, "");
+        const next = change(structuredClone(state));
+        if (next !== undefined) {
+          for (const key of Object.keys(state)) delete state[key];
+          Object.assign(state, next);
+        }
+        return { committed: next !== undefined, snapshot: { val: () => state } };
+      },
     };
   } };
   const original = Module._load;
