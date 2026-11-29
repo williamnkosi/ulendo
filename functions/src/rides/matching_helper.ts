@@ -4,12 +4,12 @@ import { getMessaging } from "firebase-admin/messaging";
 import * as logger from "firebase-functions/logger";
 import { distanceBetween } from "geofire-common";
 import {
-  DriverState, DriverStatusEnum, RideData, RideStatusEnum,
+  DriverState, DriverStatusEnum, RideData, RideStatusEnum, driverDetails,
 } from "../types/index";
 import {
   DriverPresence, hasLiveConnection, isRecent, LOCATION_MAX_AGE_MS,
 } from "../drivers/connection_health_helper";
-import { OFFER_DURATION_MS } from "./end_ride_helper";
+import { OFFER_DURATION_MS, searchExpired } from "./end_ride_helper";
 
 interface MatchingState {
   drivers?: Record<string, DriverState>;
@@ -38,10 +38,12 @@ export async function matchDriver(
       live.status !== RideStatusEnum.REQUESTED) return current;
     let nearest = Infinity;
     const now = Date.now();
+    if (searchExpired(live, now)) return current;
     for (const id of candidates) {
       const state = current.drivers?.[id];
       const location = state?.location;
       if (!state || state.status !== DriverStatusEnum.AVAILABLE ||
+        !driverDetails(id, state.identification) ||
         id === live.riderId || state.activeRideId || !location ||
         !hasLiveConnection(current.driver_presence?.[id], now) ||
         !isRecent(location.updatedAt, now, LOCATION_MAX_AGE_MS) ||
@@ -72,6 +74,8 @@ export async function matchDriver(
         ...current.active_rides,
         [ride.rideId]: {
           ...live, driverId: selectedId, status: RideStatusEnum.OFFERED,
+          driverDetails: driverDetails(selectedId,
+            current.drivers?.[selectedId]?.identification),
           offerExpiresAt: now + OFFER_DURATION_MS,
         },
       },

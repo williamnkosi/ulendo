@@ -4,6 +4,7 @@ import 'package:ulendo_core/permissions/permissions_bloc.dart';
 import 'package:rider_app/trip_management_bloc/index.dart';
 
 import 'ride_request.dart';
+import 'rider_permissions_status.dart';
 
 /// A placeholder screen for the Home feature/tab.
 class HomePage extends StatefulWidget {
@@ -13,7 +14,26 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      context.read<PermissionsBloc>().add(const CheckRiderPermissionsEvent());
+    }
+  }
+
   @override
   Widget build(BuildContext context) =>
       BlocBuilder<TripManagementBloc, TripManagementState>(
@@ -28,33 +48,11 @@ class _HomePageState extends State<HomePage> {
   Widget _buildHome(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Home')),
-      body: BlocListener<PermissionsBloc, PermissionsState>(
-        listener: (context, state) {
-          if (state is PermissionsError) {
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(content: Text(state.message)));
-          }
-          if (state is PermissionsSuccess &&
-              state.deniedPermissions.isNotEmpty) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Some permissions were denied: ${state.deniedPermissions.map((p) => p.name).join(", ")}',
-                ),
-                action: SnackBarAction(
-                  label: 'Settings',
-                  onPressed: () {
-                    // TODO: Open app settings
-                  },
-                ),
-              ),
-            );
-          }
-        },
-        child: Column(
-          children: [
-            Expanded(
-              child: Center(
+      body: Column(
+        children: [
+          Expanded(
+            child: Center(
+              child: SingleChildScrollView(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -63,44 +61,33 @@ class _HomePageState extends State<HomePage> {
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const SizedBox(height: 16),
-                    BlocBuilder<PermissionsBloc, PermissionsState>(
-                      builder: (context, state) {
-                        if (state is PermissionsLoading) {
-                          return const CircularProgressIndicator();
-                        }
-                        if (state is PermissionsRiderGranted) {
-                          return const Text('Permissions Granted ✓');
-                        }
-                        return const Text('Checking permissions...');
-                      },
-                    ),
+                    const RiderPermissionsStatus(),
                   ],
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () {
-                    final tripManagementBloc = context
-                        .read<TripManagementBloc>();
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => BlocProvider<TripManagementBloc>.value(
-                          value: tripManagementBloc,
-                          child: const RideRequestPage(),
-                        ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () {
+                  final tripManagementBloc = context.read<TripManagementBloc>();
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => BlocProvider<TripManagementBloc>.value(
+                        value: tripManagementBloc,
+                        child: const RideRequestPage(),
                       ),
-                    );
-                  },
-                  child: const Text('Request a Ride'),
-                ),
+                    ),
+                  );
+                },
+                child: const Text('Request a Ride'),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

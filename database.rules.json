@@ -48,6 +48,15 @@
         // Allow drivers to read/write their own data
         ".read": "auth != null && auth.uid === $driverId",
         ".write": "auth != null && auth.uid === $driverId",
+        "identification": {
+          ".validate": "newData.hasChildren(['name', 'vehicleMake', 'vehicleModel', 'vehicleColor', 'plate'])",
+          "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100" },
+          "vehicleMake": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 50" },
+          "vehicleModel": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 50" },
+          "vehicleColor": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 50" },
+          "plate": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
+          "$other": { ".validate": false }
+        },
         "location": {
           // Allow drivers to continuously update their location
           ".read": "auth != null",

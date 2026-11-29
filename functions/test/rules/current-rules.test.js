@@ -90,6 +90,24 @@ test("RTDB owner positive non-location read/write/delete control", async () => {
   await assertSucceeds(set(own, "available"));
   await assertSucceeds(remove(own));
 });
+
+test("driver identification is owner-editable; trip identification cannot be forged", async () => {
+  const identity = { name: "Jane Banda", vehicleMake: "Toyota", vehicleModel: "Corolla",
+    vehicleColor: "Silver", plate: "ABC 123" };
+  const own = ref(ctx(owner).database(), "drivers/" + owner + "/identification");
+  await assertSucceeds(set(own, identity));
+  await assertSucceeds(get(own));
+  await denied(set(own, { ...identity, plate: "" }));
+  await denied(set(own, { ...identity, vehicleMake: 123 }));
+  for (const uid of [null, "unrelated", "rider-owner"]) {
+    const target = ref(ctx(uid).database(), "drivers/" + owner + "/identification");
+    await denied(get(target));
+    await denied(set(target, identity));
+  }
+  for (const uid of [owner, "rider-owner"]) {
+    await denied(set(ref(ctx(uid).database(), "active_rides/legacy-synthetic/driverDetails"), identity));
+  }
+});
 for (const actor of actors) {
   test("Firestore profile denies " + actor.name + " read/create-update/delete/list", async () => {
     const db = ctx(actor.uid).firestore();

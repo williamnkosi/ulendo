@@ -6,6 +6,12 @@ import { DriverPresence, hasLiveConnection }
   from "../drivers/connection_health_helper";
 
 export const OFFER_DURATION_MS = 20_000;
+export const SEARCH_DURATION_MS = 60_000;
+
+export function searchExpired(ride: RideData, now: number): boolean {
+  return !Number.isFinite(ride.createdAt) ||
+    ride.createdAt + SEARCH_DURATION_MS <= now;
+}
 export interface RideState {
   active_rides?: Record<string, RideData>;
   drivers?: Record<string, DriverState>;
@@ -80,14 +86,25 @@ export async function cancelRide(
 export async function expireRideOffers(db: Database = getDatabase()) {
   const candidates = Object.keys((await db.ref("active_rides")
     .orderByChild("status").equalTo(RideStatusEnum.OFFERED).get()).val() || {});
+  const requestedSnapshot = await db.ref("active_rides")
+    .orderByChild("status").equalTo(RideStatusEnum.REQUESTED).get();
+  const requested = Object.keys(requestedSnapshot.val() || {});
   const offered = await db.ref("drivers").orderByChild("status")
     .equalTo(DriverStatusEnum.OFFERED).get();
   const offeredDrivers = Object.keys(offered.val() || {});
-  if (!candidates.length && !offeredDrivers.length) return;
+  if (!candidates.length && !requested.length && !offeredDrivers.length) return;
   await db.ref().transaction((current: RideState | null) => {
     if (!current) return current;
     let next = current;
     const now = Date.now();
+    for (const id of requested) {
+      const ride = next.active_rides?.[id];
+      // Matching and cancellation share this transaction boundary.
+      if (ride?.status === RideStatusEnum.REQUESTED &&
+        searchExpired(ride, now)) {
+        next = endRide(next, ride, RideStatusEnum.EXPIRED, now);
+      }
+    }
     for (const id of candidates) {
       const ride = next.active_rides?.[id];
       if (ride?.status === RideStatusEnum.OFFERED && offerExpired(ride, now)) {

@@ -57,6 +57,8 @@ void main() {
         .thenAnswer((_) async => response);
     when(() => repository.getCompletedTrip(rideId: 'ride-123'))
         .thenAnswer((_) async => trip(RideStatus.completed));
+    when(() => repository.getTrip(rideId: 'ride-123'))
+        .thenAnswer((_) => repository.getEndedTrip(rideId: 'ride-123'));
     bloc = TripManagementBloc(repository: repository);
   });
   tearDown(() async {
@@ -136,18 +138,23 @@ void main() {
   });
 
   test(
-    'request acknowledgement cannot invent a searching or offered state',
+    'request acknowledgement tracks its ride without waiting for the pointer',
     () async {
       final pending = bloc.stream.firstWhere((s) => s is TripRequesting);
       bloc.add(request);
       await pending;
       await Future<void>.delayed(Duration.zero);
-      expect(bloc.state, isA<TripRequesting>());
+      expect(bloc.state, isA<TripLoading>());
+      expect(bloc.state.activeRideId, 'ride-123');
       expect(bloc.state.activeTrip, isNull);
-      await assign();
+      pointers.add('ride-123');
+      await Future<void>.delayed(Duration.zero);
       expect(bloc.state.activeTrip, isNull);
       await snapshot(trip(RideStatus.offered));
       expect(bloc.state, isA<TripOffered>());
+      verify(() => repository.watchTrip(rideId: 'ride-123')).called(1);
+      verify(() => repository.requestTrip(pickup: pickup, dropoff: dropoff))
+          .called(1);
     },
   );
 
@@ -322,6 +329,74 @@ void main() {
   });
 
   test(
+    'outcome retry confirms completion before allowing another request',
+    () async {
+      when(() => repository.getCompletedTrip(rideId: 'ride-123'))
+          .thenThrow(StateError('Offline'));
+      await assign();
+      await snapshot(trip(RideStatus.inProgress));
+      final failed = bloc.stream.firstWhere((s) => s is TripError);
+      pointers.add(null);
+      await failed;
+      expect((bloc.state as TripError).canRetryOutcome, isTrue);
+      bloc.add(request);
+      await Future<void>.delayed(Duration.zero);
+      verifyNever(
+        () => repository.requestTrip(pickup: pickup, dropoff: dropoff),
+      );
+      when(() => repository.getCompletedTrip(rideId: 'ride-123'))
+          .thenAnswer((_) async => trip(RideStatus.completed));
+      final completed = bloc.stream.firstWhere((s) => s is TripCompleted);
+      bloc.add(const RetryTripOutcomeEvent());
+      await completed;
+      final dismissed = bloc.stream.firstWhere((s) => s is TripInitial);
+      bloc.add(const DismissTripCompletionEvent());
+      await dismissed;
+      final requesting = bloc.stream.firstWhere((s) => s is TripRequesting);
+      bloc.add(request);
+      await requesting;
+      verify(() => repository.requestTrip(pickup: pickup, dropoff: dropoff))
+          .called(1);
+    },
+  );
+
+  test(
+    'repeated retry taps run one lookup and failures remain retryable',
+    () async {
+      when(() => repository.getCompletedTrip(rideId: 'ride-123'))
+          .thenThrow(StateError('Offline'));
+      await assign();
+      await snapshot(trip(RideStatus.inProgress));
+      final failed = bloc.stream.firstWhere((s) => s is TripError);
+      pointers.add(null);
+      await failed;
+      clearInteractions(repository);
+      final history = Completer<ActiveTrip>();
+      when(() => repository.getCompletedTrip(rideId: 'ride-123'))
+          .thenAnswer((_) => history.future);
+      bloc.add(const RetryTripOutcomeEvent());
+      bloc.add(const RetryTripOutcomeEvent());
+      await Future<void>.delayed(Duration.zero);
+      expect(bloc.state, isA<TripLoading>());
+      verify(() => repository.getCompletedTrip(rideId: 'ride-123')).called(1);
+      final retried = bloc.stream.firstWhere((s) => s is TripError);
+      history.completeError(StateError('Still offline'));
+      await retried;
+      expect((bloc.state as TripError).canRetryOutcome, isTrue);
+      expect(bloc.state.activeTrip?.status, RideStatus.inProgress);
+    },
+  );
+
+  test('a stale pre-pickup snapshot can reconcile a completed ride', () async {
+    await assign();
+    await snapshot(trip(RideStatus.accepted));
+    final completed = bloc.stream.firstWhere((s) => s is TripCompleted);
+    pointers.add(null);
+    await completed;
+    expect(bloc.state.activeTrip?.status, RideStatus.completed);
+  });
+
+  test(
     'switching assignments cancels the old listener and ignores stale phases',
     () async {
       await assign();
@@ -354,6 +429,48 @@ void main() {
     },
   );
 
+  test(
+    'a delayed empty pointer reconciles the acknowledged active ride',
+    () async {
+      final loading = bloc.stream.firstWhere((s) => s is TripLoading);
+      bloc.add(request);
+      await loading;
+      await Future<void>.delayed(Duration.zero);
+      final nextTrips = StreamController<ActiveTrip?>();
+      when(() => repository.getTrip(rideId: 'ride-123'))
+          .thenAnswer((_) async => trip(RideStatus.accepted));
+      when(() => repository.watchTrip(rideId: 'ride-123'))
+          .thenAnswer((_) => nextTrips.stream);
+      final accepted = bloc.stream.firstWhere((s) => s is TripAccepted);
+      pointers.add(null);
+      await accepted;
+      final arrived = bloc.stream.firstWhere((s) => s is WaitingForPickup);
+      nextTrips.add(trip(RideStatus.arrived));
+      await arrived;
+      verify(() => repository.requestTrip(pickup: pickup, dropoff: dropoff))
+          .called(1);
+      await bloc.close();
+      await nextTrips.close();
+    },
+  );
+
+  test(
+    'simultaneous acknowledgement and assignment start one ride listener',
+    () async {
+      final pending = Completer<RideRequestResult>();
+      when(() => repository.requestTrip(pickup: pickup, dropoff: dropoff))
+          .thenAnswer((_) => pending.future);
+      final requesting = bloc.stream.firstWhere((s) => s is TripRequesting);
+      bloc.add(request);
+      await requesting;
+      pending.complete(response);
+      pointers.add('ride-123');
+      await Future<void>.delayed(Duration.zero);
+      await snapshot(trip(RideStatus.offered));
+      verify(() => repository.watchTrip(rideId: 'ride-123')).called(1);
+    },
+  );
+
   test('duplicate taps submit one pending request', () async {
     final entered = Completer<void>();
     final pending = Completer<RideRequestResult>();
@@ -371,4 +488,74 @@ void main() {
     verify(() => repository.requestTrip(pickup: pickup, dropoff: dropoff))
         .called(1);
   });
+
+  test(
+    'acknowledged ride can recover completion without a pointer event',
+    () async {
+      final loading = bloc.stream.firstWhere((s) => s is TripLoading);
+      bloc.add(request);
+      await loading;
+      final completed = bloc.stream.firstWhere((s) => s is TripCompleted);
+      trips.add(null);
+      await completed;
+      expect(bloc.state.activeRideId, 'ride-123');
+      verify(() => repository.getCompletedTrip(rideId: 'ride-123')).called(1);
+      verify(() => repository.requestTrip(pickup: pickup, dropoff: dropoff))
+          .called(1);
+    },
+  );
+
+  test(
+    'pointer failure while requesting still permits acknowledgement fallback',
+    () async {
+      final pending = Completer<RideRequestResult>();
+      when(() => repository.requestTrip(pickup: pickup, dropoff: dropoff))
+          .thenAnswer((_) => pending.future);
+      final requesting = bloc.stream.firstWhere((s) => s is TripRequesting);
+      bloc.add(request);
+      await requesting;
+      pointers.addError(StateError('Assignment stream unavailable'));
+      await Future<void>.delayed(Duration.zero);
+      expect(bloc.state, isA<TripRequesting>());
+      final loading = bloc.stream.firstWhere((s) => s is TripLoading);
+      pending.complete(response);
+      await loading;
+      await snapshot(trip(RideStatus.accepted));
+      expect(bloc.state, isA<TripAccepted>());
+      bloc.add(
+        const TripWatchFailedEvent(
+          'ride-123',
+          'Outdated timeout',
+          onlyIfLoading: true,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(bloc.state, isA<TripAccepted>());
+    },
+  );
+
+  test(
+    'a late acknowledgement cannot replace a different backend assignment',
+    () async {
+      final pending = Completer<RideRequestResult>();
+      final nextTrips = StreamController<ActiveTrip?>();
+      when(() => repository.requestTrip(pickup: pickup, dropoff: dropoff))
+          .thenAnswer((_) => pending.future);
+      when(() => repository.watchTrip(rideId: 'ride-2'))
+          .thenAnswer((_) => nextTrips.stream);
+      final requesting = bloc.stream.firstWhere((s) => s is TripRequesting);
+      bloc.add(request);
+      await requesting;
+      final next = bloc.stream.firstWhere((s) => s is TripAccepted);
+      pointers.add('ride-2');
+      nextTrips.add(trip(RideStatus.accepted, id: 'ride-2'));
+      await next;
+      pending.complete(response);
+      await Future<void>.delayed(Duration.zero);
+      expect(bloc.state.activeRideId, 'ride-2');
+      verifyNever(() => repository.watchTrip(rideId: 'ride-123'));
+      await bloc.close();
+      await nextTrips.close();
+    },
+  );
 }

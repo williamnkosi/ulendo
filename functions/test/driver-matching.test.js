@@ -5,11 +5,12 @@ const Module = require("node:module");
 
 test("matching revalidates candidates and commits ride and driver together", async () => {
   const request = (id = "ride-1") => ({
-    rideId: id, riderId: "rider", status: "requested", createdAt: 1,
+    rideId: id, riderId: "rider", status: "requested", createdAt: Date.now(),
     pickup: { latitude: 0, longitude: 0, address: "Pickup" },
     dropoff: { latitude: 1, longitude: 1, address: "Dropoff" },
   });
   const available = (latitude) => ({
+    identification: { name: "Jane Banda", vehicleMake: "Toyota", vehicleModel: "Corolla", vehicleColor: "Silver", plate: "ABC 123" },
     status: "available", location: { latitude, longitude: 0, updatedAt: Date.now() },
     fcmToken: "token-" + latitude, custom: { retained: true },
   });
@@ -80,6 +81,8 @@ test("matching revalidates candidates and commits ride and driver together", asy
     assert.equal(state.active_rides["ride-1"].driverId, "near");
     assert.equal(state.drivers.near.activeRideId, "ride-1");
     assert.equal(state.drivers.near.status, "offered");
+    assert.deepEqual(state.active_rides["ride-1"].driverDetails,
+      { driverId: "near", ...state.drivers.near.identification });
     assert.deepEqual(state.drivers.near.custom, { retained: true });
     assert.deepEqual(state.unrelated, { retained: true });
     assert.equal(messages.length, 1);
@@ -138,7 +141,8 @@ test("matching revalidates candidates and commits ride and driver together", asy
       assert.equal(state.drivers.near.activeRideId, "ride-1");
     }
     invalidToken = false;
-    for (const unhealthy of ["missing", "disconnected", "stale-heartbeat", "stale-location", "future-location"]) {
+    for (const unhealthy of ["missing", "disconnected", "stale-heartbeat", "stale-location", "future-location",
+      "missing-identification", "invalid-plate"]) {
       reset();
       beforeCommit = () => {
         if (unhealthy === "missing") delete state.driver_presence.near;
@@ -146,6 +150,8 @@ test("matching revalidates candidates and commits ride and driver together", asy
         if (unhealthy === "stale-heartbeat") state.driver_presence.near.connections.session.heartbeatAt = Date.now() - 46_000;
         if (unhealthy === "stale-location") state.drivers.near.location.updatedAt = Date.now() - 46_000;
         if (unhealthy === "future-location") state.drivers.near.location.updatedAt = Date.now() + 60_000;
+        if (unhealthy === "missing-identification") delete state.drivers.near.identification;
+        if (unhealthy === "invalid-plate") state.drivers.near.identification.plate = "";
       };
       assert.equal(await matchDriver(request(), db), "offered");
       assert.equal(state.active_rides["ride-1"].driverId, "far", unhealthy);

@@ -12,6 +12,78 @@ Map<String, Object?> snapshot({String status = 'accepted'}) => {
 };
 
 void main() {
+  test(
+    'driver location freshness matches backend age and clock-skew boundaries',
+    () {
+      final now = DateTime.fromMillisecondsSinceEpoch(1000000);
+      for (final entry in {
+        -5001: false,
+        -5000: true,
+        0: true,
+        45000: true,
+        45001: false,
+      }.entries) {
+        final sample = DriverLocation(
+          latitude: 0,
+          longitude: 0,
+          updatedAt: now.millisecondsSinceEpoch - entry.key,
+        );
+        expect(
+          sample.isRecentAt(now),
+          entry.value,
+          reason: 'age ${entry.key}ms',
+        );
+      }
+      expect(
+        const DriverLocation(
+          latitude: 0,
+          longitude: 0,
+          updatedAt: -1,
+        ).isRecentAt(now),
+        isFalse,
+      );
+    },
+  );
+
+  final details = {
+    'driverId': 'driver-123',
+    'name': 'Jane Banda',
+    'vehicleMake': 'Toyota',
+    'vehicleModel': 'Corolla',
+    'vehicleColor': 'Silver',
+    'plate': 'ABC 123',
+  };
+
+  test('decodes identification only for the assigned driver', () {
+    final trip = ActiveTrip.fromWire({...snapshot(), 'driverDetails': details});
+    expect(trip.driverDetails?.name, 'Jane Banda');
+    expect(trip.driverDetails?.plate, 'ABC 123');
+    expect(
+      trip.copyWith(status: RideStatus.arrived).driverDetails,
+      trip.driverDetails,
+    );
+  });
+
+  for (final invalid in [
+    {...details, 'driverId': 'another-driver'},
+    {...details, 'plate': ''},
+    {...details, 'vehicleModel': null},
+    {...details, 'name': 42},
+    'invalid',
+  ]) {
+    test(
+      'invalid optional identification preserves trip tracking: $invalid',
+      () {
+        final trip = ActiveTrip.fromWire({
+          ...snapshot(),
+          'driverDetails': invalid,
+        });
+        expect(trip.driverDetails, isNull);
+        expect(trip.status, RideStatus.accepted);
+      },
+    );
+  }
+
   test('decodes the complete backend trip without changing location JSON', () {
     final trip = ActiveTrip.fromWire(snapshot());
     expect(trip.rideId, 'ride-123');

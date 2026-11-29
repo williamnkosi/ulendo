@@ -36,6 +36,26 @@ or Firestore history because the live completed record is removed.
 
 ## Integration still required
 
+### Driver identification
+
+Drivers enter their display name, vehicle make/model/colour and number plate in
+Driver app → Account → Driver and vehicle details. The source record is RTDB
+`drivers/{uid}/identification`: `{ name, vehicleMake, vehicleModel, vehicleColor,
+plate }`. These values are driver-supplied, not operator-verified. Owners can
+edit their own record; riders cannot read the source profile.
+
+Going online and matching require complete identification. Existing drivers must
+save these details before receiving new offers after this backend update. Names
+are limited to 100 characters, vehicle fields to 50 each, and plates to 20.
+
+The assignment transaction allowlists these fields into
+`active_rides/{rideId}/driverDetails` with the backend-selected `driverId`.
+No phone, email or other profile data is copied. This snapshot remains fixed for
+the trip and is preserved in completed history. The rider displays it after
+acceptance; old trips or invalid optional snapshots show an unavailable message
+without interrupting tracking. Deploy updated rules, backend and both apps
+together. No deployment is performed by this source change.
+
 The Flutter apps must use the contract above. Old
 `lat`/`lng`, `userId`, rider-keyed rides, and legacy status values are unsupported
 by these commands. Driver online/offline now have callable functions; location

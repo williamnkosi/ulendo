@@ -14,22 +14,25 @@ class RideRequestPage extends StatelessWidget {
   const RideRequestPage({super.key});
 
   @override
-  Widget build(BuildContext context) =>
-      BlocBuilder<TripManagementBloc, TripManagementState>(
-        builder: (context, state) {
-          if (state is TripRequesting || state.activeRideId != null) {
-            return Scaffold(
+  Widget build(BuildContext context) => BlocProvider(
+    create: (_) => RideLocationsCubit(repository: RideLocationRepository()),
+    child: BlocBuilder<TripManagementBloc, TripManagementState>(
+      builder: (context, state) {
+        final showTrip = state is TripRequesting || state.activeRideId != null;
+        // Keep the draft and controllers mounted while the request is sent.
+        return IndexedStack(
+          index: showTrip ? 1 : 0,
+          children: [
+            const _RideRequestForm(),
+            Scaffold(
               appBar: AppBar(title: const Text('Your Ride')),
               body: TripStatusView(state: state),
-            );
-          }
-          return BlocProvider(
-            create: (_) =>
-                RideLocationsCubit(repository: RideLocationRepository()),
-            child: const _RideRequestForm(),
-          );
-        },
-      );
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }
 
 class _RideRequestForm extends StatefulWidget {
@@ -169,108 +172,100 @@ class _RideRequestPageState extends State<_RideRequestForm> {
               const SizedBox(height: 24),
 
               // Search/Start Button
-              BlocListener<TripManagementBloc, TripManagementState>(
-                listener: (context, state) {
-                  if (state is TripError) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Error: ${state.message}'),
-                        backgroundColor: Colors.red,
-                      ),
-                    );
-                  } else if (state is TripSearching) {
-                    logger.info('Trip request submitted');
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Searching for drivers...'),
-                        backgroundColor: Colors.green,
-                      ),
-                    );
-                  }
-                },
-                child: BlocBuilder<TripManagementBloc, TripManagementState>(
-                  builder: (context, state) {
-                    final isLoading = switch (state) {
-                      TripRequesting() ||
-                      TripLoading() ||
-                      TripSearching() ||
-                      TripOffered() ||
-                      TripCancelling() => true,
-                      TripInitial() ||
-                      TripAccepted() ||
-                      WaitingForPickup() ||
-                      TripInProgress() ||
-                      TripCompleted() ||
-                      TripEnded() ||
-                      TripError() => false,
-                    };
+              BlocBuilder<TripManagementBloc, TripManagementState>(
+                builder: (context, state) {
+                  final isLoading = switch (state) {
+                    TripRequesting() ||
+                    TripLoading() ||
+                    TripSearching() ||
+                    TripOffered() ||
+                    TripCancelling() => true,
+                    TripInitial() ||
+                    TripAccepted() ||
+                    WaitingForPickup() ||
+                    TripInProgress() ||
+                    TripCompleted() ||
+                    TripEnded() ||
+                    TripError() => false,
+                  };
 
-                    return BlocBuilder<RideLocationsCubit, RideLocationsState>(
-                      builder: (context, locations) {
-                        final (request, error) = switch (locations) {
-                          RideLocationsInitial() => (null, null),
-                          RideLocationsPending() => (null, null),
-                          RideLocationsReady() => (locations, null),
-                          RideLocationsFailure(:final message) => (
-                            null,
-                            message,
-                          ),
-                        };
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (error != null)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 12),
+                  return BlocBuilder<RideLocationsCubit, RideLocationsState>(
+                    builder: (context, locations) {
+                      final (request, error) = switch (locations) {
+                        RideLocationsInitial() => (null, null),
+                        RideLocationsPending() => (null, null),
+                        RideLocationsReady() => (locations, null),
+                        RideLocationsFailure(:final message) => (null, message),
+                      };
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (state is TripError && state.activeRideId == null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Semantics(
+                                liveRegion: true,
                                 child: Text(
-                                  error,
+                                  'Unable to request your ride. Your locations are saved. Please try again.',
                                   style: TextStyle(
                                     color: Theme.of(context).colorScheme.error,
                                   ),
                                 ),
                               ),
-                            ElevatedButton(
-                              onPressed:
-                                  isLoading ||
-                                      state.activeRideId != null ||
-                                      request == null
-                                  ? null
-                                  : () {
-                                      final currentRequest = _locations.request;
-                                      if (currentRequest == null) return;
-                                      logger.info(
-                                        'Search Rides button pressed',
-                                      );
-
-                                      context.read<TripManagementBloc>().add(
-                                        RequestTripEvent(
-                                          pickup: currentRequest.pickup,
-                                          dropoff: currentRequest.dropoff,
-                                        ),
-                                      );
-                                    },
-                              style: ElevatedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 16.0,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8.0),
-                                ),
-                              ),
+                            ),
+                          if (error != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
                               child: Text(
-                                isLoading ? 'Requesting...' : 'Search Rides',
-                                style: const TextStyle(
-                                  fontSize: 16.0,
-                                  fontWeight: FontWeight.bold,
+                                error,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
                                 ),
                               ),
                             ),
-                          ],
-                        );
-                      },
-                    );
-                  },
-                ),
+                          ElevatedButton(
+                            onPressed:
+                                isLoading ||
+                                    state.activeRideId != null ||
+                                    request == null
+                                ? null
+                                : () {
+                                    final currentRequest = _locations.request;
+                                    if (currentRequest == null) return;
+                                    logger.info('Search Rides button pressed');
+
+                                    context.read<TripManagementBloc>().add(
+                                      RequestTripEvent(
+                                        pickup: currentRequest.pickup,
+                                        dropoff: currentRequest.dropoff,
+                                      ),
+                                    );
+                                  },
+                            style: ElevatedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 16.0,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8.0),
+                              ),
+                            ),
+                            child: Text(
+                              isLoading
+                                  ? 'Requesting...'
+                                  : state is TripError
+                                  ? 'Retry request'
+                                  : 'Search Rides',
+                              style: const TextStyle(
+                                fontSize: 16.0,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  );
+                },
               ),
             ],
           ),

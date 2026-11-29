@@ -5,8 +5,14 @@ const Module = require("node:module");
 
 test("happy-path commands share one ride, archive it, and release participants", async () => {
   const state = { drivers: {
-    near: { status: "available", location: { latitude: 0, longitude: 0, updatedAt: Date.now() } },
-    far: { status: "available", location: { latitude: 1, longitude: 1, updatedAt: Date.now() } },
+    near: {
+      identification: { name: "Jane Banda", vehicleMake: "Toyota", vehicleModel: "Corolla", vehicleColor: "Silver", plate: "ABC 123" },
+      status: "available", location: { latitude: 0, longitude: 0, updatedAt: Date.now() },
+    },
+    far: {
+      identification: { name: "Jane Banda", vehicleMake: "Toyota", vehicleModel: "Corolla", vehicleColor: "Silver", plate: "ABC 123" },
+      status: "available", location: { latitude: 1, longitude: 1, updatedAt: Date.now() },
+    },
   } };
   state.driver_presence = Object.fromEntries(["near", "far"].map((id) => [id, {
     lastSeenAt: Date.now(), connections: { session: { connectedAt: Date.now(), heartbeatAt: Date.now() } },
@@ -122,6 +128,8 @@ test("happy-path commands share one ride, archive it, and release participants",
     assert.deepEqual(await functions.completeRideFunction.run(command, driver),
       { rideId: "ride-1", status: "completed" });
     assert.equal(history["ride-1"].status, "completed");
+    assert.equal(history["ride-1"].driverDetails.name, "Jane Banda");
+    assert.equal(history["ride-1"].driverDetails.plate, "ABC 123");
     assert.equal(Object.hasOwn(history["ride-1"], "driverLocation"), false);
     for (const key of ["createdAt", "acceptedAt", "arrivedAt", "startedAt", "completedAt"]) {
       assert.equal(typeof history["ride-1"][key], "number");

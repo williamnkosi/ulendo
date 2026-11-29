@@ -1,4 +1,3 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:form_validator/form_validator.dart';
@@ -7,8 +6,15 @@ import 'package:ulendo_models/ulendo_models.dart';
 
 class UserDataForm extends StatefulWidget {
   final UserModel? userProfile;
+  final String? userId;
+  final String? email;
 
-  const UserDataForm({super.key, this.userProfile});
+  const UserDataForm({
+    super.key,
+    required this.userId,
+    this.email,
+    this.userProfile,
+  });
 
   @override
   State<UserDataForm> createState() => _UserDataFormState();
@@ -19,6 +25,7 @@ class _UserDataFormState extends State<UserDataForm> {
   final _firstNameController = TextEditingController();
   final _lastNameController = TextEditingController();
   final _phoneNumberController = TextEditingController();
+  bool _edited = false;
 
   final _requiredValidator = ValidationBuilder().required('Required').build();
 
@@ -31,7 +38,7 @@ class _UserDataFormState extends State<UserDataForm> {
   @override
   void didUpdateWidget(covariant UserDataForm oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.userProfile != widget.userProfile) {
+    if (!_edited && oldWidget.userProfile != widget.userProfile) {
       _setFormValues(widget.userProfile);
     }
   }
@@ -51,11 +58,14 @@ class _UserDataFormState extends State<UserDataForm> {
   }
 
   void _submit() {
+    if (context.read<UserDataBloc>().state.status == UserDataStatus.saving) {
+      return;
+    }
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
     }
 
-    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final uid = widget.userId;
     if (uid == null) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -78,104 +88,104 @@ class _UserDataFormState extends State<UserDataForm> {
 
   @override
   Widget build(BuildContext context) {
-    final authUser = FirebaseAuth.instance.currentUser;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Complete Your Profile')),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Form(
+                    key: _formKey,
+                    child: BlocBuilder<UserDataBloc, UserDataState>(
+                      builder: (context, state) {
+                        final isLoading = state.status == UserDataStatus.saving;
 
-    return BlocListener<UserDataBloc, UserDataState>(
-      listenWhen: (previous, current) =>
-          current.status == UserDataStatus.failure,
-      listener: (context, state) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            const SnackBar(
-              content: Text('Failed to save profile. Please try again.'),
-            ),
-          );
-      },
-      child: Scaffold(
-        appBar: AppBar(title: const Text('Complete Your Profile')),
-        body: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Form(
-                      key: _formKey,
-                      child: BlocBuilder<UserDataBloc, UserDataState>(
-                        builder: (context, state) {
-                          final isLoading =
-                              state.status == UserDataStatus.loading;
-
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'Finish setting up your account',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .headlineSmall,
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Finish setting up your account',
+                              style: Theme.of(context).textTheme.headlineSmall,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Please add the missing profile details before continuing.',
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                            const SizedBox(height: 20),
+                            TextFormField(
+                              initialValue: widget.email ?? '',
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Email',
                               ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Please add the missing profile details before continuing.',
-                                style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: _firstNameController,
+                              onChanged: (_) => _edited = true,
+                              enabled: !isLoading,
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: 'First Name',
                               ),
-                              const SizedBox(height: 20),
-                              TextFormField(
-                                initialValue: authUser?.email ?? '',
-                                readOnly: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'Email',
+                              validator: _requiredValidator,
+                            ),
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: _lastNameController,
+                              onChanged: (_) => _edited = true,
+                              enabled: !isLoading,
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: 'Last Name',
+                              ),
+                              validator: _requiredValidator,
+                            ),
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: _phoneNumberController,
+                              onChanged: (_) => _edited = true,
+                              enabled: !isLoading,
+                              keyboardType: TextInputType.phone,
+                              textInputAction: TextInputAction.done,
+                              onFieldSubmitted: (_) => _submit(),
+                              decoration: const InputDecoration(
+                                labelText: 'Phone Number',
+                              ),
+                              validator: _requiredValidator,
+                            ),
+                            const SizedBox(height: 22),
+                            if (state.status == UserDataStatus.failure)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: Semantics(
+                                  liveRegion: true,
+                                  child: Text(
+                                    'Unable to confirm your saved profile. Your details are still here. Please try again.',
+                                    style: TextStyle(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .error,
+                                    ),
+                                  ),
                                 ),
                               ),
-                              const SizedBox(height: 14),
-                              TextFormField(
-                                controller: _firstNameController,
-                                enabled: !isLoading,
-                                textInputAction: TextInputAction.next,
-                                decoration: const InputDecoration(
-                                  labelText: 'First Name',
-                                ),
-                                validator: _requiredValidator,
+                            ElevatedButton(
+                              onPressed: isLoading ? null : _submit,
+                              child: Text(
+                                isLoading ? 'Saving...' : 'Save and Continue',
                               ),
-                              const SizedBox(height: 14),
-                              TextFormField(
-                                controller: _lastNameController,
-                                enabled: !isLoading,
-                                textInputAction: TextInputAction.next,
-                                decoration: const InputDecoration(
-                                  labelText: 'Last Name',
-                                ),
-                                validator: _requiredValidator,
-                              ),
-                              const SizedBox(height: 14),
-                              TextFormField(
-                                controller: _phoneNumberController,
-                                enabled: !isLoading,
-                                keyboardType: TextInputType.phone,
-                                textInputAction: TextInputAction.done,
-                                onFieldSubmitted: (_) => _submit(),
-                                decoration: const InputDecoration(
-                                  labelText: 'Phone Number',
-                                ),
-                                validator: _requiredValidator,
-                              ),
-                              const SizedBox(height: 22),
-                              ElevatedButton(
-                                onPressed: isLoading ? null : _submit,
-                                child: Text(
-                                  isLoading ? 'Saving...' : 'Save and Continue',
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ),

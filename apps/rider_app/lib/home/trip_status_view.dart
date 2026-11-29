@@ -66,14 +66,16 @@ class TripStatusView extends StatelessWidget {
         switch (trip.status) {
           RideStatus.cancelled => 'Ride cancelled',
           RideStatus.declined => 'Driver declined',
-          _ => 'Offer expired',
+          _ => trip.driverId == null ? 'No driver available' : 'Offer expired',
         },
         switch (trip.status) {
           RideStatus.cancelled => 'Your ride has been cancelled.',
           RideStatus.declined =>
             'The driver declined. You can request another ride.',
           _ =>
-            'The driver did not accept in time. You can request another ride.',
+            trip.driverId == null
+                ? 'No driver was available. Please try requesting another ride.'
+                : 'The driver did not accept in time. You can request another ride.',
         },
         false,
       ),
@@ -98,17 +100,67 @@ class TripStatusView extends StatelessWidget {
           Text(title, style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 12),
           Text(message),
+          if (state case TripError(canRetryTracking: true))
+            Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: ElevatedButton(
+                onPressed: () => context.read<TripManagementBloc>().add(
+                  const RetryTripTrackingEvent(),
+                ),
+                child: const Text('Retry ride update'),
+              ),
+            ),
+          if (state case TripError(canRetryOutcome: true))
+            Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: ElevatedButton(
+                onPressed: () => context.read<TripManagementBloc>().add(
+                  const RetryTripOutcomeEvent(),
+                ),
+                child: const Text('Retry ride outcome'),
+              ),
+            ),
           if (trip != null && state is! TripEnded) ...[
+            if ([
+              RideStatus.accepted,
+              RideStatus.arrived,
+              RideStatus.inProgress,
+              RideStatus.completed,
+            ].contains(trip.status)) ...[
+              const SizedBox(height: 24),
+              if (trip.driverDetails case final details?)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Your driver',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(details.name),
+                        Text(
+                          '${details.vehicleColor} ${details.vehicleMake} ${details.vehicleModel}',
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Plate: ${details.plate}',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                const Text('Driver and vehicle details unavailable.'),
+            ],
             const SizedBox(height: 24),
             SizedBox(
               height: 280,
               child: TripMap(key: ValueKey(trip.rideId), trip: trip),
             ),
-            if (trip.driverId != null && trip.driverLocation == null)
-              const Padding(
-                padding: EdgeInsets.only(top: 12),
-                child: Text('Waiting for your driver’s location…'),
-              ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.trip_origin),
@@ -122,7 +174,8 @@ class TripStatusView extends StatelessWidget {
               subtitle: Text(trip.dropoff.address),
             ),
           ],
-          if (trip?.status.canCancel == true)
+          if (trip?.status.canCancel == true &&
+              !(state is TripError && (state as TripError).canRetryOutcome))
             Padding(
               padding: const EdgeInsets.only(top: 24),
               child: OutlinedButton(

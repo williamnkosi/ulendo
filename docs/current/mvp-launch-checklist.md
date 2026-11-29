@@ -23,11 +23,27 @@ checks do not establish launch readiness or locked-screen tracking reliability.
   approval for the controlled pilot. Verify an unapproved account cannot bypass
   eligibility by writing availability or assignment fields directly.
 
-- [ ] **Record and enforce the agreed MVP payment method.**
-  The current ride request and ride model do not record the payment method.
-  Carry the single agreed method through the ride contract and enforce it on
-  the backend. Confirm the agreed method before implementation; this checklist
-  does not select one. Additional payment methods remain out of scope.
+- [ ] **Define and display the MVP fare and payment arrangement.**
+  Deferred rider work: the trip screen currently displays neither a fare nor a
+  supported payment method. The ride request and ride model also do not record
+  the payment method.
+
+  Before implementation, agree on the single supported payment method, fare
+  calculation and currency, whether the displayed amount is an estimate or a
+  fixed fare, and when/how the rider pays. No method or pricing policy is
+  selected by this document.
+
+  Minimum implementation: show a clear fare and payment arrangement before the
+  rider confirms a request, retain the agreed method and relevant fare data in
+  the backend ride contract, and display them on the rider trip screen. Enforce
+  the supported method on the backend. Clearly distinguish an estimate from a
+  final amount; do not use placeholder prices or imply payment was collected
+  without confirmation. Show the final amount at completion when available.
+
+  Verify that the request, restored active ride, and completed ride show
+  consistent fare/payment details, and that unsupported methods are rejected.
+  Additional payment methods, receipts, refunds, and disputes remain out of
+  scope unless separately agreed.
 
 - [ ] **Deploy the new backend changes and smoke-test both apps together.**
   Deploy the required functions, rules, indexes, and scheduled cleanup to the
