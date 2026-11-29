@@ -5,9 +5,12 @@ const Module = require("node:module");
 
 test("happy-path commands share one ride, archive it, and release participants", async () => {
   const state = { drivers: {
-    near: { status: "available", location: { latitude: 0, longitude: 0, updatedAt: 1 } },
-    far: { status: "available", location: { latitude: 1, longitude: 1, updatedAt: 1 } },
+    near: { status: "available", location: { latitude: 0, longitude: 0, updatedAt: Date.now() } },
+    far: { status: "available", location: { latitude: 1, longitude: 1, updatedAt: Date.now() } },
   } };
+  state.driver_presence = Object.fromEntries(["near", "far"].map((id) => [id, {
+    lastSeenAt: Date.now(), connections: { session: { connectedAt: Date.now(), heartbeatAt: Date.now() } },
+  }]));
   const history = {};
   const read = (path) => path.split("/").filter(Boolean).reduce((v, key) => v?.[key], state);
   const write = (path, value) => {

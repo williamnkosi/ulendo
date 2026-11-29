@@ -10,7 +10,7 @@ test("matching revalidates candidates and commits ride and driver together", asy
     dropoff: { latitude: 1, longitude: 1, address: "Dropoff" },
   });
   const available = (latitude) => ({
-    status: "available", location: { latitude, longitude: 0, updatedAt: 1 },
+    status: "available", location: { latitude, longitude: 0, updatedAt: Date.now() },
     fcmToken: "token-" + latitude, custom: { retained: true },
   });
   let state;
@@ -21,6 +21,9 @@ test("matching revalidates candidates and commits ride and driver together", asy
   const reset = () => {
     state = {
       drivers: { near: available(0), far: available(1) },
+      driver_presence: Object.fromEntries(["near", "far"].map((id) => [id, {
+        lastSeenAt: Date.now(), connections: { session: { connectedAt: Date.now(), heartbeatAt: Date.now() } },
+      }])),
       active_rides: { "ride-1": request() },
       riderState: { rider: { activeRideId: "ride-1" } },
       unrelated: { retained: true },
@@ -112,6 +115,19 @@ test("matching revalidates candidates and commits ride and driver together", asy
     failNotification = true;
     assert.equal(await matchDriver(request(), db), "offered");
     assert.equal(state.drivers.near.activeRideId, "ride-1", "FCM failure cannot undo a committed assignment");
+    failNotification = false;
+    for (const unhealthy of ["missing", "disconnected", "stale-heartbeat", "stale-location", "future-location"]) {
+      reset();
+      beforeCommit = () => {
+        if (unhealthy === "missing") delete state.driver_presence.near;
+        if (unhealthy === "disconnected") delete state.driver_presence.near.connections;
+        if (unhealthy === "stale-heartbeat") state.driver_presence.near.connections.session.heartbeatAt = Date.now() - 46_000;
+        if (unhealthy === "stale-location") state.drivers.near.location.updatedAt = Date.now() - 46_000;
+        if (unhealthy === "future-location") state.drivers.near.location.updatedAt = Date.now() + 60_000;
+      };
+      assert.equal(await matchDriver(request(), db), "offered");
+      assert.equal(state.active_rides["ride-1"].driverId, "far", unhealthy);
+    }
   } finally {
     Module._load = original;
   }

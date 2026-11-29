@@ -18,6 +18,7 @@ const matchingDb = getDatabase(apps[2]);
 const firestore = getFirestore(apps[0]);
 const { setDriverAvailability } = require("../../lib/drivers/set_availability_helper");
 const { matchDriver } = require("../../lib/rides/matching_helper");
+const { expireDisconnectedDrivers } = require("../../lib/drivers/connection_health_helper");
 
 const ride = (id = "ride-one", riderId = "rider-one") => ({
   rideId: id, riderId, status: "requested", createdAt: 1,
@@ -25,13 +26,16 @@ const ride = (id = "ride-one", riderId = "rider-one") => ({
   dropoff: { latitude: 1, longitude: 1, address: "Dropoff" },
 });
 const driver = (latitude) => ({
-  status: "available", location: { latitude, longitude: 0, updatedAt: 100 },
+  status: "available", location: { latitude, longitude: 0, updatedAt: Date.now() },
   geohash: "synthetic", metadata: { retained: true },
 });
 async function seed(far = true) {
   assertEmulatorTarget(process.env);
   await db.ref().set({
     drivers: { near: driver(0), ...(far ? { far: driver(1) } : {}) },
+    driver_presence: Object.fromEntries(["near", "far"].map((id) => [id, {
+      lastSeenAt: Date.now(), connections: { session: { connectedAt: Date.now(), heartbeatAt: Date.now() } },
+    }])),
     active_rides: { "ride-one": ride() },
     riderState: { "rider-one": { activeRideId: "ride-one" } },
     unrelated: { retained: true },
@@ -136,4 +140,38 @@ test("concurrent location metadata survives going offline", async () => {
   assert.equal(current.drivers.near.status, "offline");
   assert.deepEqual(current.drivers.near.location, location);
   assert.deepEqual(current.drivers.near.metadata, { retained: true });
+});
+
+test("matching excludes disconnected, stale-heartbeat and stale-location drivers", async () => {
+  for (const unhealthy of ["disconnected", "stale-heartbeat", "stale-location"]) {
+    await seed();
+    if (unhealthy === "disconnected") await db.ref("driver_presence/near/connections").remove();
+    if (unhealthy === "stale-heartbeat") {
+      await db.ref("driver_presence/near/connections/session/heartbeatAt").set(Date.now() - 46_000);
+    }
+    if (unhealthy === "stale-location") await db.ref("drivers/near/location/updatedAt").set(Date.now() - 46_000);
+    assert.equal(await matchDriver(ride(), matchingDb), "offered");
+    assert.equal((await state()).active_rides["ride-one"].driverId, "far", unhealthy);
+  }
+});
+
+test("grace cleanup preserves active trips and a concurrent healthy reconnect", async () => {
+  const old = Date.now() - 120_000;
+  await db.ref().update({
+    "driver_presence/near": { lastSeenAt: old },
+    "driver_presence/far": { lastSeenAt: old },
+    "drivers/assigned": { status: "busy", activeRideId: "trip" },
+    "driver_presence/assigned": { lastSeenAt: old },
+    "active_rides/trip": { status: "in_progress", driverId: "assigned" },
+  });
+  const fresh = Date.now();
+  await matchingDb.ref("driver_presence/far").set({
+    lastSeenAt: fresh, connections: { reconnected: { connectedAt: fresh, heartbeatAt: fresh } },
+  });
+  await expireDisconnectedDrivers(offlineDb);
+  const current = await state();
+  assert.equal(current.drivers.near.status, "offline");
+  assert.equal(current.drivers.far.status, "available");
+  assert.deepEqual(current.drivers.assigned, { status: "busy", activeRideId: "trip" });
+  assert.equal(current.active_rides.trip.status, "in_progress");
 });
