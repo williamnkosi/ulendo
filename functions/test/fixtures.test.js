@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const fixtures = require("./fixtures/trip-contract-v1.json");
-const document = fs.readFileSync(path.resolve(__dirname, "../../docs/trip-contract-v1.md"), "utf8");
+const document = fs.readFileSync(path.resolve(__dirname, "../../docs/archive/trip-contract-v1/trip-contract-v1.md"), "utf8");
 test("all 57 approved contract JSON rows match committed fixtures exactly", () => {
   const rows = [...document.matchAll(/\x60\x60\x60json\n([\s\S]*?)\x60\x60\x60/g)]
     .flatMap((block) => block[1].trim().split("\n").map((line) => JSON.parse(line)));

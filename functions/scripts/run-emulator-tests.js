@@ -22,7 +22,7 @@ async function main() {
   const java = spawnSync("java", ["-version"], { env, encoding: "utf8" });
   const version = (java.stderr + java.stdout).match(/version "(\d+)/);
   if (java.status !== 0 || !version || Number(version[1]) < 21) {
-    throw new Error("Java 21+ is required on PATH; see docs/backend-testing.md");
+    throw new Error("Java 21+ is required on PATH; see docs/testing/backend.md");
   }
   const info = JSON.parse(fs.readFileSync(path.join(cli, "lib/emulator/downloadableEmulatorInfo.json")));
   for (const name of ["firestore", "database"]) {

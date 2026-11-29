@@ -1,5 +1,9 @@
 # Ulendo MVP action plan
 
+> Archived backlog for the trip-contract-v1 design. Task IDs, dependencies,
+> proposed defaults, and progress statements below are historical, not the
+> current implementation queue. See [the documentation index](../../README.md).
+
 Planning baseline: `dc0dd83662244ed543eeb5173451c154cdc8cf16`, reviewed 2026-11-18.
 Status: proposed backlog only. No implementation, deployment, branch, or commits authorized by this plan.
 

@@ -1,5 +1,10 @@
 # Ulendo shared trip contract v1
 
+> Archived design target and decision evidence. This is not documentation of
+> the current implementation or its runtime test results. Original decisions and
+> examples are preserved; the contract examples remain fixture-test inputs.
+> Start with [current documentation](../../README.md) for implemented behavior.
+
 Status: policy-approved v1 implementation target, not implemented. User approved P01–P11, R01–R15 and O01–O06 with names/coverage deferred as pilot blockers. Whole-contract review and implementation/pilot gates are separate; this document authorizes no implementation, merge, deployment or activation.
 Original lineage base: `dc0dd83662244ed543eeb5173451c154cdc8cf16`. Publication checkout base: `cb660ca615e9bb04a47cde77de0252bac72b2023` on main, unchanged. Scope: one reliable trip across rider, driver, and Firebase; no payments, ratings, or pricing.
 

@@ -99,12 +99,24 @@ chooses component names and internal structure within these layer boundaries.
 
 ## Firebase ride flow
 
-The ride request callable writes a pending record to Realtime Database under
-`active_rides/{riderUid}`. The record also carries a separately generated ride
-ID. A database trigger searches for an available driver and sends a Firebase
-Cloud Messaging offer. The driver app updates live ride state. When the ride
-reaches `completed`, a backend trigger archives it in Firestore and removes
-the live record. Firestore also stores user profiles.
+The ride request callable creates a backend-generated ride ID, stores the ride
+under `active_rides/{rideId}`, and sets `riderState/{riderId}/activeRideId`.
+Matching runs inside that callable, committing the offered ride and driver's
+status/assignment in one RTDB root transaction. It requires availability, fresh
+location, and a healthy connection; FCM is sent after the assignment commits.
+
+Driver commands advance accepted, arrived, in-progress, and completed phases.
+Completion writes Firestore history before removing the live ride and both
+participants' pointers and returning the driver to available. Apps follow saved
+records for recovery; disappearance alone does not prove completion. Firestore
+also stores user profiles.
+
+Connection health lives separately under `driver_presence/{driverId}`. The
+driver app publishes server-timestamped heartbeats and server disconnect hooks.
+A scheduled reconciliation marks disconnected, unassigned available drivers
+offline after grace without clearing active trips. The root transaction boundary
+and remaining nontransactional lifecycle operations have scaling/concurrency
+limits; see the [current driver guide](docs/current/driver.md).
 
 ## Where to put new code
 

@@ -1,5 +1,10 @@
 # Trip contract v1 acceptance matrix
 
+> Archived design target and decision evidence. This is not documentation of
+> the current implementation or its runtime test results. Original decisions and
+> examples are preserved; the contract examples remain fixture-test inputs.
+> Start with [current documentation](../../README.md) for implemented behavior.
+
 This is durable future acceptance work for the [normative contract](trip-contract-v1.md) and [approved decisions](trip-contract-decisions.md). Policies P01–P11/R01–R15/O01–O06 are user-approved with names/coverage deferred as pilot blockers. Implementation and pilot activation are not authorized.
 
 Publication base cb660ca615e9bb04a47cde77de0252bac72b2023; original contract lineage dc0dd83662244ed543eeb5173451c154cdc8cf16. Cases consolidate the original lifecycle matrix and C01–C03 focused reviews. Those document reviews found no blocking wire gaps; their future executable scenarios are not runtime passes. This C04 whole-contract review is separate.

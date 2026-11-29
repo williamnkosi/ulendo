@@ -19,11 +19,13 @@ role assignment must be controlled by trusted provisioning, not by the client.
 Matching commits the driver reservation and offered ride together in a root
 transaction. If going offline wins, matching skips that driver. If matching
 wins, the availability command rejects the assigned driver without changing it.
-See ../../../docs/driver-backend-reliability.md for verification and limits.
+See [availability and matching](../../../docs/current/driver.md#availability-and-matching)
+for guarantees and limits.
 
 Connection health is separate from status: `driver_presence/{uid}` holds
 server-timestamped connections and heartbeats. Matching requires a heartbeat and
 location no older than 45 seconds. `expireDisconnectedDriversFunction` runs each
 minute, applying a 60-second disconnect grace period before marking an available,
 unassigned driver offline. It never clears a ride or changes offered/busy drivers.
-See ../../../docs/driver-presence.md for reconnect and deployment details.
+See [connection health](../../../docs/current/driver.md#connection-health)
+and [rollout checks](../../../docs/current/driver.md#rollout-and-smoke-checks).

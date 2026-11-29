@@ -54,7 +54,7 @@ together, preventing two rides from claiming one driver or overwriting an
 offline command. Notifications are sent only after the winning commit. Other
 lifecycle commands and rider request creation are not made transactional by
 this change. Cancellation, offer expiry, and payments remain
-outside this scope. See ../../../docs/driver-backend-reliability.md.
+outside this scope. See the [current driver guide](../../../docs/current/driver.md).
 
 ## Verification
 
