@@ -11,6 +11,7 @@ import 'package:ulendo_models/models/ride_notification_message.dart';
 import 'package:ulendo_models/models/ride_status.dart';
 
 import '../../services/location_service.dart';
+import '../../services/driver_presence_service.dart';
 import '../../services/polyline_service.dart';
 import '../../services/ride_management_service.dart';
 import '../data/driver_session_repository.dart';
@@ -26,9 +27,11 @@ class RideManagementBloc
     required PolylineService polylineService,
     required RideManagementService rideManagementService,
     DriverSessionRepository? sessionRepository,
+    DriverPresenceService? presenceService,
   }) : _location = locationService,
        _polylines = polylineService,
        _commands = rideManagementService,
+       _presence = presenceService ?? DriverPresenceService(),
        _repository =
            sessionRepository ?? DriverSessionRepository(rideManagementService),
        super(const Synchronizing()) {
@@ -64,12 +67,17 @@ class RideManagementBloc
       (event, emit) =>
           _command(RideStatus.inProgress, _commands.completeRide, emit),
     );
+    // Track the authenticated connection even while availability is offline.
+    // Going online also awaits start(), so a failed initial registration can
+    // never make a driver available without retrying presence publication.
+    unawaited(_presence.start().catchError((Object error) {}));
     unawaited(_listen());
   }
 
   final LocationService _location;
   final PolylineService _polylines;
   final RideManagementService _commands;
+  final DriverPresenceService _presence;
   final DriverSessionRepository _repository;
   StreamSubscription<DriverSession>? _sessionSubscription;
   StreamSubscription<LocationData>? _locationSubscription;
@@ -131,6 +139,7 @@ class RideManagementBloc
   }
 
   Future<void> _startTrackingOnce() async {
+    await _presence.start();
     if (!_location.isStreaming()) {
       await _location.startLocationStreaming(
         updateInterval: const Duration(seconds: 10),
@@ -428,6 +437,7 @@ class RideManagementBloc
     _listenerVersion++;
     _revision++;
     await _sessionSubscription?.cancel();
+    await _presence.dispose();
     try {
       await _tracking;
     } catch (_) {}
