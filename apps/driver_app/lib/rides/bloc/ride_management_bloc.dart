@@ -9,6 +9,7 @@ import 'package:ulendo_models/models/location_data.dart';
 import 'package:ulendo_models/models/ride_request.dart';
 import 'package:ulendo_models/models/ride_notification_message.dart';
 import 'package:ulendo_models/models/ride_status.dart';
+import 'package:ulendo_models/models/ride_command.dart';
 
 import '../../services/location_service.dart';
 import '../../services/driver_presence_service.dart';
@@ -40,12 +41,19 @@ class RideManagementBloc
       if (event.revision == _revision) {
         _synchronized = false;
         _availabilityTarget = null;
+        _clearAction();
         emit(SyncFailure(event.message));
       }
     });
     on<RetrySyncEvent>((event, emit) async {
       emit(const Synchronizing());
       await _listen();
+    });
+    on<DismissActionFeedbackEvent>((event, emit) {
+      if (_action is TripActionFailure && _synchronized) {
+        _clearAction();
+        _render(emit);
+      }
     });
     on<UpdateLocationEvent>((event, emit) {
       _currentLocation = event.currentLocation;
@@ -54,18 +62,36 @@ class RideManagementBloc
     on<GoOnlineEvent>((event, emit) => _availability(true, emit));
     on<GoOfflineEvent>((event, emit) => _availability(false, emit));
     on<AcceptRideEvent>(
-      (event, emit) => _command(RideStatus.offered, _commands.acceptRide, emit),
+      (event, emit) => _command(
+        RideCommand.accept,
+        RideStatus.offered,
+        _commands.acceptRide,
+        emit,
+      ),
     );
     on<ArrivedAtPickupEvent>(
-      (event, emit) =>
-          _command(RideStatus.accepted, _commands.arriveAtPickup, emit),
+      (event, emit) => _command(
+        RideCommand.arriveAtPickup,
+        RideStatus.accepted,
+        _commands.arriveAtPickup,
+        emit,
+      ),
     );
     on<PassengerPickedUpEvent>(
-      (event, emit) => _command(RideStatus.arrived, _commands.startRide, emit),
+      (event, emit) => _command(
+        RideCommand.start,
+        RideStatus.arrived,
+        _commands.startRide,
+        emit,
+      ),
     );
     on<CompleteRideEvent>(
-      (event, emit) =>
-          _command(RideStatus.inProgress, _commands.completeRide, emit),
+      (event, emit) => _command(
+        RideCommand.complete,
+        RideStatus.inProgress,
+        _commands.completeRide,
+        emit,
+      ),
     );
     // Track the authenticated connection even while availability is offline.
     // Going online also awaits start(), so a failed initial registration can
@@ -93,6 +119,13 @@ class RideManagementBloc
   bool _synchronized = false;
   bool _commandPending = false;
   bool? _availabilityTarget;
+  TripActionFeedback _action = const TripActionFeedback.idle();
+  (String, RideStatus)? _actionOrigin;
+
+  void _clearAction() {
+    _action = const TripActionFeedback.idle();
+    _actionOrigin = null;
+  }
 
   bool get isOnline =>
       _session != null && _session!.availability != DriverStatus.offline;
@@ -104,6 +137,7 @@ class RideManagementBloc
     _revision++;
     _synchronized = false;
     _availabilityTarget = null;
+    _clearAction();
     await _sessionSubscription?.cancel();
     if (isClosed || version != _listenerVersion) return;
     _sessionSubscription = _repository.watchSession().listen(
@@ -162,6 +196,13 @@ class RideManagementBloc
   ) async {
     if (event.revision != _revision) return;
     final previous = _lastTrip;
+    if (_actionOrigin case final origin?) {
+      if (event.session.rideId != origin.$1 ||
+          (event.session.trip != null &&
+              event.session.trip!.status != origin.$2)) {
+        _clearAction();
+      }
+    }
     if (event.session.rideId != null &&
         event.session.rideId != previous?.rideId) {
       _lastTrip = null;
@@ -316,6 +357,7 @@ class RideManagementBloc
               dropoffAddress: trip.dropoff.address,
             ),
             currentLocation: _currentLocation,
+            action: _action,
           ),
         );
       case RideStatus.accepted:
@@ -325,6 +367,7 @@ class RideManagementBloc
             rideId: trip.rideId,
             currentLocation: _currentLocation,
             polylines: _route,
+            action: _action,
           ),
         );
       case RideStatus.arrived:
@@ -333,6 +376,7 @@ class RideManagementBloc
             rideRequest: request,
             rideId: trip.rideId,
             currentLocation: _currentLocation,
+            action: _action,
           ),
         );
       case RideStatus.inProgress:
@@ -342,6 +386,7 @@ class RideManagementBloc
             rideId: trip.rideId,
             currentLocation: _currentLocation,
             polylines: _route,
+            action: _action,
           ),
         );
       case RideStatus.completed:
@@ -404,6 +449,7 @@ class RideManagementBloc
   }
 
   Future<void> _command(
+    RideCommand action,
     RideStatus expected,
     Future<void> Function(String) command,
     Emitter<RideManagementState> emit,
@@ -411,21 +457,30 @@ class RideManagementBloc
     final trip = _session?.trip;
     if (!_synchronized ||
         _commandPending ||
+        _action is TripActionSubmitting ||
+        _action is TripActionAwaitingConfirmation ||
         trip == null ||
         trip.status != expected) {
       return;
     }
     _commandPending = true;
-    final revision = _revision;
+    final origin = (trip.rideId, expected);
+    _actionOrigin = origin;
+    _action = TripActionFeedback.submitting(action);
+    _render(emit);
     try {
       await command(trip.rideId);
+      if (_actionOrigin == origin && !emit.isDone) {
+        _action = TripActionFeedback.awaitingConfirmation(action);
+        if (_synchronized) _render(emit);
+      }
     } catch (_) {
-      if (revision == _revision && !emit.isDone) {
-        emit(
-          const RideManagementError(
-            'Unable to update this trip. Please retry synchronization.',
-          ),
+      if (_actionOrigin == origin && !emit.isDone) {
+        _action = TripActionFeedback.failure(
+          action,
+          'Could not confirm the trip update. Your last confirmed trip is shown.',
         );
+        if (_synchronized) _render(emit);
       }
     } finally {
       _commandPending = false;

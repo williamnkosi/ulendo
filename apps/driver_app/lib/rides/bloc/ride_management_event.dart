@@ -12,6 +12,8 @@ sealed class RideManagementEvent with _$RideManagementEvent {
     LocationData currentLocation,
   ) = UpdateLocationEvent;
   const factory RideManagementEvent.retrySync() = RetrySyncEvent;
+  const factory RideManagementEvent.dismissActionFeedback() =
+      DismissActionFeedbackEvent;
   const factory RideManagementEvent.sessionChanged(
     DriverSession session,
     int revision,

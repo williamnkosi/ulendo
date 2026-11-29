@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:logger/logger.dart';
 import 'package:ulendo_models/ulendo_models.dart';
 import 'package:driver_app/rides/bloc/ride_management_bloc.dart';
+import 'package:driver_app/rides/widgets/trip_action_feedback_banner.dart';
 
 final _logger = Logger(
   printer: PrefixPrinter(
@@ -48,6 +49,7 @@ class RideDetailsPage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const TripActionFeedbackBanner(),
                   // Ride Status Card
                   Card(
                     elevation: 2,
