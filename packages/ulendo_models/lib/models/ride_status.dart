@@ -7,7 +7,8 @@ enum RideStatus {
   inProgress('in_progress'),
   completed('completed'),
   cancelled('cancelled'),
-  expired('expired');
+  expired('expired'),
+  declined('declined');
 
   const RideStatus(this.wireValue);
 

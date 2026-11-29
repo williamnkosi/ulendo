@@ -34,6 +34,7 @@ void main() {
       'completed',
       'cancelled',
       'expired',
+      'declined',
     ]);
     for (final status in RideStatus.values) {
       expect(RideStatus.fromWire(status.wireValue), status);
@@ -45,12 +46,14 @@ void main() {
 
   test('commands bind the right endpoint to its resulting status', () {
     expect(RideCommand.values.map((c) => c.functionName), [
+      'declineRideFunction',
       'acceptRideFunction',
       'arriveAtPickupFunction',
       'startRideFunction',
       'completeRideFunction',
     ]);
     expect(RideCommand.values.map((c) => c.resultStatus), [
+      RideStatus.declined,
       RideStatus.accepted,
       RideStatus.arrived,
       RideStatus.inProgress,
