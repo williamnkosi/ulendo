@@ -14,3 +14,4 @@ export 'models/driver_status.dart';
 export 'models/driver_availability_command.dart';
 export 'models/rider_command.dart';
 export 'models/ride_request_result.dart';
+export 'models/active_trip.dart';
