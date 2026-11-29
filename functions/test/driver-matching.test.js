@@ -17,6 +17,8 @@ test("matching revalidates candidates and commits ride and driver together", asy
   let beforeCommit;
   let retry;
   let failNotification = false;
+  let invalidToken = false;
+  let refreshedDuringSend = false;
   const messages = [];
   const reset = () => {
     state = {
@@ -37,6 +39,13 @@ test("matching revalidates candidates and commits ride and driver together", asy
     if (path === "drivers") {
       return { orderByChild: () => ({ equalTo: () => ({ get: async () => ({ val: () => state.drivers }) }) }) };
     }
+    if (path.startsWith("drivers/")) {
+      const id = path.split("/")[1];
+      return { async transaction(change) {
+        state.drivers[id] = change(structuredClone(state.drivers[id]));
+        return { committed: true };
+      } };
+    }
     assert.equal(path, "");
     return { async transaction(change) {
       // Realtime Database can first call the handler with uncached null.
@@ -56,6 +65,10 @@ test("matching revalidates candidates and commits ride and driver together", asy
     if (id === "firebase-admin/messaging") {
       return { getMessaging: () => ({ async send(message) {
         messages.push(message);
+        if (invalidToken) {
+          if (refreshedDuringSend) state.drivers.near.fcmToken = "new-token";
+          throw Object.assign(new Error("Invalid token"), { code: "messaging/registration-token-not-registered" });
+        }
         if (failNotification) throw new Error("Synthetic notification failure");
       } }) };
     }
@@ -116,6 +129,15 @@ test("matching revalidates candidates and commits ride and driver together", asy
     assert.equal(await matchDriver(request(), db), "offered");
     assert.equal(state.drivers.near.activeRideId, "ride-1", "FCM failure cannot undo a committed assignment");
     failNotification = false;
+    for (const refreshed of [false, true]) {
+      reset();
+      invalidToken = true;
+      refreshedDuringSend = refreshed;
+      assert.equal(await matchDriver(request(), db), "offered");
+      assert.equal(state.drivers.near.fcmToken, refreshed ? "new-token" : undefined);
+      assert.equal(state.drivers.near.activeRideId, "ride-1");
+    }
+    invalidToken = false;
     for (const unhealthy of ["missing", "disconnected", "stale-heartbeat", "stale-location", "future-location"]) {
       reset();
       beforeCommit = () => {

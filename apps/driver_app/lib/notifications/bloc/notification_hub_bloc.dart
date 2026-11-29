@@ -44,17 +44,21 @@ class NotificationHubBloc
       await _fcmService.initialize(event.driverId);
       _logger.d('FCMService.initialize() completed');
 
+      if (isClosed || !_fcmService.isInitialized) return;
+
       // Get current FCM token
       _logger.d('Getting FCM token');
       final token = await _fcmService.getToken();
       _logger.d('FCM token obtained: ${token?.substring(0, 20)}...');
+
+      if (isClosed || !_fcmService.isInitialized) return;
 
       // Setup foreground message handler (app is open)
       // Synchronous to ensure subscription is set up immediately
       _logger.d('Setting up foreground message handler');
       _fcmService.setupForegroundMessageHandler((message) {
         _logger.i('Foreground notification dispatched to bloc');
-        add(NotificationReceivedEvent(message: message));
+        if (!isClosed) add(NotificationReceivedEvent(message: message));
       });
       _logger.d('Foreground message handler setup completed');
 
@@ -63,7 +67,7 @@ class NotificationHubBloc
       _logger.d('Setting up message opened handler');
       _fcmService.setupMessageOpenedHandler((message) {
         _logger.i('Message opened notification dispatched to bloc');
-        add(NotificationReceivedEvent(message: message));
+        if (!isClosed) add(NotificationReceivedEvent(message: message));
       });
       _logger.d('Message opened handler setup completed');
 
@@ -71,7 +75,8 @@ class NotificationHubBloc
       emit(FCMReady(fcmToken: token));
     } catch (e) {
       _logger.e('FCM initialization failed', error: e);
-      emit(FCMError('Failed to initialize notifications: ${e.toString()}'));
+      if (!isClosed)
+        emit(FCMError('Failed to initialize notifications: ${e.toString()}'));
     }
 
     return;
@@ -112,6 +117,7 @@ class NotificationHubBloc
 
   @override
   Future<void> close() async {
+    await _fcmService.dispose();
     return super.close();
   }
 }

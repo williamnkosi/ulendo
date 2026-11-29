@@ -1,173 +1,144 @@
-import 'package:firebase_database/firebase_database.dart';
-import 'package:logger/logger.dart';
-
 import 'dart:async';
 import 'dart:io';
 
+import 'package:firebase_database/firebase_database.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:logger/logger.dart';
 
-/// FCM Service to handle Firebase Cloud Messaging operations
-/// Manages FCM token registration, notification handling, and token storage
+/// Owns one authenticated driver's notification registration and listeners.
 class FCMService {
-  final FirebaseMessaging _firebaseMessaging = FirebaseMessaging.instance;
-  final FirebaseDatabase _database = FirebaseDatabase.instance;
-  final Logger _logger = Logger(
-    printer: PrefixPrinter(
-      PrettyPrinter(methodCount: 0),
-      info: '[FCMService]',
-      error: '[FCMService]',
-      warning: '[FCMService]',
-      debug: '[FCMService]',
-    ),
-  );
+  FCMService({FirebaseMessaging? messaging, FirebaseDatabase? database})
+    : _messaging = messaging ?? FirebaseMessaging.instance,
+      _database = database ?? FirebaseDatabase.instance;
 
-  late String _driverId;
-  late DatabaseReference _driverRef;
+  final FirebaseMessaging _messaging;
+  final FirebaseDatabase _database;
+  final Logger _logger = Logger();
+  DatabaseReference? _driverRef;
+  String? _registeredToken;
+  int _generation = 0;
+  bool _initialized = false;
+  Future<void> _writes = Future.value();
+  StreamSubscription<String>? _refreshSubscription;
   StreamSubscription<RemoteMessage>? _foregroundSubscription;
   StreamSubscription<RemoteMessage>? _messageOpenedSubscription;
 
-  /// Initialize FCM Service with driver ID
+  bool get isInitialized => _initialized;
+
   Future<void> initialize(String driverId) async {
-    _driverId = driverId;
-    _driverRef = _database.ref('drivers/$_driverId');
+    if (driverId.isEmpty) throw ArgumentError('Driver ID is required');
+    final generation = ++_generation;
+    _initialized = false;
+    await _cancelListeners();
+    if (generation != _generation) return;
+    _driverRef = _database.ref('drivers/$driverId');
+    if (Platform.isIOS) {
+      await _messaging.requestPermission(alert: true, badge: true, sound: true);
+    }
+    final token = await _messaging.getToken();
+    if (generation != _generation) return;
+    if (token != null) await _writeToken(token, generation);
+    if (generation != _generation) return;
+    _initialized = true;
+    _refreshSubscription = _messaging.onTokenRefresh.listen((token) {
+      unawaited(
+        _writeToken(token, generation).catchError((Object error) {
+          _logger.e('Unable to update notification registration', error: error);
+        }),
+      );
+    });
+  }
 
-    try {
-      _logger.i('Initializing FCMService for driver: $_driverId');
+  Future<String?> getToken() => _messaging.getToken();
 
-      // Request notification permissions (iOS)
-      if (Platform.isIOS) {
-        _logger.d('Requesting iOS notification permissions');
-        await _firebaseMessaging.requestPermission(
-          alert: true,
-          announcement: false,
-          badge: true,
-          carPlay: false,
-          criticalAlert: false,
-          provisional: false,
-          sound: true,
-        );
-        _logger.d('iOS notification permissions requested');
-      }
-
-      // Get and store FCM token
-      await _storeFCMToken();
-
-      // Listen for token refresh
-      _firebaseMessaging.onTokenRefresh.listen((newToken) {
-        _logger.d('FCM token refresh detected');
-        _updateFCMToken(newToken);
+  Future<void> _writeToken(String token, int generation) {
+    final reference = _driverRef;
+    final write = _writes.then((_) async {
+      if (generation != _generation || reference == null) return;
+      // Retain ownership before awaiting: a failed acknowledgement may still
+      // mean the registration was written and needs removal at sign-out.
+      _registeredToken = token;
+      await reference.update({
+        'fcmToken': token,
+        'fcmTokenUpdatedAt': ServerValue.timestamp,
       });
-
-      _logger.i('FCMService successfully initialized for driver: $_driverId');
-    } catch (e) {
-      _logger.e('FCMService initialization error', error: e);
-      rethrow;
-    }
+    });
+    _writes = write.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return write;
   }
 
-  /// Get the current FCM token
-  Future<String?> getToken() async {
-    try {
-      final token = await _firebaseMessaging.getToken();
-      _logger.d('FCM Token retrieved: ${token?.substring(0, 20)}...');
-      return token;
-    } catch (e) {
-      _logger.e('Error getting FCM token', error: e);
-      return null;
-    }
-  }
-
-  /// Store FCM token in Firebase database
-  Future<void> _storeFCMToken() async {
-    try {
-      _logger.d('Storing FCM token for driver: $_driverId');
-      final token = await getToken();
-      if (token != null) {
-        await _driverRef.update({
-          'fcmToken': token,
-          'fcmTokenUpdatedAt': DateTime.now().toIso8601String(),
-        });
-        _logger.i('FCM token stored successfully for driver: $_driverId');
-      } else {
-        _logger.w('FCM token is null, cannot store');
-      }
-    } catch (e) {
-      _logger.e('Error storing FCM token', error: e);
-    }
-  }
-
-  /// Update FCM token when it refreshes
-  Future<void> _updateFCMToken(String newToken) async {
-    try {
-      _logger.d('Updating FCM token for driver: $_driverId');
-      await _driverRef.update({
-        'fcmToken': newToken,
-        'fcmTokenUpdatedAt': DateTime.now().toIso8601String(),
-      });
-      _logger.i('FCM token updated successfully for driver: $_driverId');
-    } catch (e) {
-      _logger.e('Error updating FCM token', error: e);
-    }
-  }
-
-  /// Setup foreground message handler
-  /// Called when notification is received while app is open
   void setupForegroundMessageHandler(void Function(RemoteMessage) handler) {
-    _logger.d('Setting up foreground message handler');
+    if (!_initialized) return;
+    final generation = _generation;
+    unawaited(_foregroundSubscription?.cancel());
     _foregroundSubscription = FirebaseMessaging.onMessage.listen((message) {
-      _logger.i('Foreground message received: ${message.toMap()}');
-      handler(message);
-    });
-    _logger.d('Foreground message handler setup complete');
-  }
-
-  /// Setup background message handler
-  /// Called when notification is received while app is in background
-  static void setupBackgroundMessageHandler(
-    Future<void> Function(RemoteMessage) handler,
-  ) {
-    final logger = Logger(
-      printer: PrefixPrinter(
-        PrettyPrinter(methodCount: 0),
-        info: '[FCMService]',
-        error: '[FCMService]',
-        warning: '[FCMService]',
-        debug: '[FCMService]',
-      ),
-    );
-    logger.d('Setting up background message handler');
-    FirebaseMessaging.onBackgroundMessage((message) async {
-      logger.i('Background message received: ${message.notification?.title}');
-      await handler(message);
+      if (generation == _generation) handler(message);
     });
   }
 
-  /// Setup message opened handler
-  /// Called when user taps on notification (app closed or background)
   void setupMessageOpenedHandler(void Function(RemoteMessage) handler) {
-    _logger.d('Setting up message opened handler');
+    if (!_initialized) return;
+    final generation = _generation;
+    unawaited(_messageOpenedSubscription?.cancel());
     _messageOpenedSubscription = FirebaseMessaging.onMessageOpenedApp.listen((
       message,
     ) {
-      _logger.i(
-        'Message opened from notification: ${message.notification?.title}',
-      );
-      handler(message);
+      if (generation == _generation) handler(message);
     });
-    _logger.d('Message opened handler setup complete');
   }
 
-  /// Delete FCM token (cleanup when driver logs out)
-  Future<void> deleteFCMToken() async {
-    try {
-      _logger.d('Deleting FCM token for driver: $_driverId');
-      await _foregroundSubscription?.cancel();
-      await _messageOpenedSubscription?.cancel();
-      await _driverRef.update({'fcmToken': null});
-      await _firebaseMessaging.deleteToken();
-      _logger.i('FCM token deleted successfully for driver: $_driverId');
-    } catch (e) {
-      _logger.e('Error deleting FCM token', error: e);
+  static void setupBackgroundMessageHandler(
+    Future<void> Function(RemoteMessage) handler,
+  ) => FirebaseMessaging.onBackgroundMessage(handler);
+
+  Future<void> _cancelListeners() async {
+    final refresh = _refreshSubscription;
+    final foreground = _foregroundSubscription;
+    final opened = _messageOpenedSubscription;
+    _refreshSubscription = null;
+    _foregroundSubscription = null;
+    _messageOpenedSubscription = null;
+    await Future.wait([
+      if (refresh != null) refresh.cancel(),
+      if (foreground != null) foreground.cancel(),
+      if (opened != null) opened.cancel(),
+    ]);
+  }
+
+  /// Drain writes before removal so a refresh cannot recreate registration.
+  /// Errors propagate: authentication must remain until cleanup is confirmed.
+  Future<void> deleteFCMToken({String? driverId}) async {
+    ++_generation;
+    _initialized = false;
+    await _cancelListeners();
+    await _writes;
+    final reference = driverId == null
+        ? _driverRef
+        : _database.ref('drivers/$driverId');
+    final token = _registeredToken ?? await _messaging.getToken();
+    if (reference != null && token != null) {
+      final result = await reference.runTransaction((value) {
+        if (value == null) return Transaction.success(value);
+        if (value is! Map) return Transaction.abort();
+        final driver = Map<String, dynamic>.from(value);
+        // Do not erase a registration installed by another device.
+        if (driver['fcmToken'] == token) {
+          driver.remove('fcmToken');
+          driver.remove('fcmTokenUpdatedAt');
+        }
+        return Transaction.success(driver);
+      }, applyLocally: false);
+      if (!result.committed) throw StateError('Notification cleanup failed');
     }
+    await _messaging.deleteToken();
+    _registeredToken = null;
+    _driverRef = null;
+  }
+
+  Future<void> dispose() async {
+    ++_generation;
+    _initialized = false;
+    await _cancelListeners();
+    await _writes;
   }
 }

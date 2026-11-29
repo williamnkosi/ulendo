@@ -25,6 +25,10 @@ sealed class TripManagementState with _$TripManagementState {
       TripInProgress;
   const factory TripManagementState.completed({required ActiveTrip trip}) =
       TripCompleted;
+  const factory TripManagementState.ended({required ActiveTrip trip}) =
+      TripEnded;
+  const factory TripManagementState.cancelling({required ActiveTrip trip}) =
+      TripCancelling;
   const factory TripManagementState.error({
     required String message,
     String? rideId,
@@ -38,6 +42,9 @@ sealed class TripManagementState with _$TripManagementState {
     RideStatus.arrived => WaitingForPickup(trip: trip),
     RideStatus.inProgress => TripInProgress(trip: trip),
     RideStatus.completed => TripCompleted(trip: trip),
+    RideStatus.cancelled ||
+    RideStatus.expired ||
+    RideStatus.declined => TripEnded(trip: trip),
   };
 
   ActiveTrip? get activeTrip => switch (this) {
@@ -48,6 +55,7 @@ sealed class TripManagementState with _$TripManagementState {
     WaitingForPickup(:final trip) => trip,
     TripInProgress(:final trip) => trip,
     TripCompleted(:final trip) => trip,
+    TripEnded(:final trip) || TripCancelling(:final trip) => trip,
     TripError(:final trip) => trip,
   };
 

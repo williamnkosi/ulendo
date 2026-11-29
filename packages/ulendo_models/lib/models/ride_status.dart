@@ -5,11 +5,20 @@ enum RideStatus {
   accepted('accepted'),
   arrived('arrived'),
   inProgress('in_progress'),
-  completed('completed');
+  completed('completed'),
+  cancelled('cancelled'),
+  expired('expired'),
+  declined('declined');
 
   const RideStatus(this.wireValue);
 
   final String wireValue;
+
+  bool get canCancel =>
+      this == requested ||
+      this == offered ||
+      this == accepted ||
+      this == arrived;
 
   /// Unknown backend values must not be interpreted as a successful transition.
   static RideStatus? fromWire(Object? value) {

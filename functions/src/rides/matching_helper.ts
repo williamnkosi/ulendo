@@ -9,6 +9,7 @@ import {
 import {
   DriverPresence, hasLiveConnection, isRecent, LOCATION_MAX_AGE_MS,
 } from "../drivers/connection_health_helper";
+import { OFFER_DURATION_MS } from "./end_ride_helper";
 
 interface MatchingState {
   drivers?: Record<string, DriverState>;
@@ -71,6 +72,7 @@ export async function matchDriver(
         ...current.active_rides,
         [ride.rideId]: {
           ...live, driverId: selectedId, status: RideStatusEnum.OFFERED,
+          offerExpiresAt: now + OFFER_DURATION_MS,
         },
       },
     };
@@ -93,6 +95,22 @@ export async function matchDriver(
         data: { rideId: ride.rideId },
       });
     } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === "messaging/registration-token-not-registered" ||
+        code === "messaging/invalid-registration-token") {
+        await db.ref(`drivers/${selectedId}`).transaction(
+          (driver: DriverState | null) => {
+            if (!driver || driver.fcmToken !== token) return driver;
+            const cleaned = { ...driver };
+            delete cleaned.fcmToken;
+            delete cleaned.fcmTokenUpdatedAt;
+            return cleaned;
+          }, undefined, false,
+        ).catch((cleanupError) => {
+          logger.warn("Invalid notification token cleanup failed",
+            cleanupError);
+        });
+      }
       logger.warn("Ride offered; notification failed", {
         rideId: ride.rideId, error,
       });

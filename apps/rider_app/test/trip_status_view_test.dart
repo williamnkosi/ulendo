@@ -80,6 +80,37 @@ void main() {
     },
   );
 
+  for (final status in [
+    RideStatus.cancelled,
+    RideStatus.expired,
+    RideStatus.declined,
+  ]) {
+    testWidgets('$status shows the reason and permits returning home', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TripStatusView(
+              state: TripManagementState.fromTrip(trip(status)),
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.text(switch (status) {
+          RideStatus.cancelled => 'Ride cancelled',
+          RideStatus.declined => 'Driver declined',
+          _ => 'Offer expired',
+        }),
+        findsOneWidget,
+      );
+      expect(find.text('Back to Home'), findsOneWidget);
+      expect(find.byType(GoogleMap), findsNothing);
+      expect(find.text('Cancel ride'), findsNothing);
+    });
+  }
+
   testWidgets('loading does not display invented ride details', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(

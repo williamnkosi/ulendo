@@ -3,24 +3,56 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:driver_app/home/widgets/location_tracking_toggle.dart';
 import 'package:ulendo_core/auth/auth_bloc.dart';
 import 'package:ulendo_core/auth/auth_event.dart';
+import 'package:ulendo_core/auth/auth_state.dart';
 
-/// A placeholder screen for the Account feature/tab.
-class DriverAccountPage extends StatelessWidget {
+class DriverAccountPage extends StatefulWidget {
   const DriverAccountPage({super.key});
 
   @override
+  State<DriverAccountPage> createState() => _DriverAccountPageState();
+}
+
+class _DriverAccountPageState extends State<DriverAccountPage> {
+  bool _signingOut = false;
+
+  @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Account'),
-        actions: const [LocationTrackingToggle()],
-      ),
-      body: Center(
-        child: ElevatedButton(
-          onPressed: () {
-            context.read<AuthBloc>().add(SignOutRequested());
-          },
-          child: const Text('Sign Out'),
+    return BlocListener<AuthBloc, AuthState>(
+      listener: (context, state) {
+        if (state is AuthFailure && _signingOut) {
+          setState(() => _signingOut = false);
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(state.errorMessage)));
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Account'),
+          actions: _signingOut ? [] : const [LocationTrackingToggle()],
+        ),
+        body: Center(
+          child: ElevatedButton(
+            onPressed: _signingOut
+                ? null
+                : () {
+                    setState(() => _signingOut = true);
+                    context.read<AuthBloc>().add(SignOutRequested());
+                  },
+            child: _signingOut
+                ? const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      SizedBox(width: 12),
+                      Text('Signing out…'),
+                    ],
+                  )
+                : const Text('Sign Out'),
+          ),
         ),
       ),
     );

@@ -27,7 +27,11 @@ abstract class ActiveTrip with _$ActiveTrip {
     final driverId = data['driverId'] == null
         ? null
         : _identity(data['driverId'], 'driverId');
-    if (status != RideStatus.requested && driverId == null) {
+    if (driverId == null &&
+        status != RideStatus.requested &&
+        status != RideStatus.cancelled &&
+        status != RideStatus.expired &&
+        status != RideStatus.declined) {
       throw const FormatException('Assigned trip is missing its driver');
     }
     final driverLocation = data['driverLocation'] == null

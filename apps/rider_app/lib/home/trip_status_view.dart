@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:ulendo_models/models/ride_status.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../trip_management_bloc/trip_management_state.dart';
@@ -60,6 +61,22 @@ class TripStatusView extends StatelessWidget {
         'You have arrived at your destination.',
         false,
       ),
+      TripCancelling() => ('Cancelling your ride', 'Please wait…', true),
+      TripEnded(:final trip) => (
+        switch (trip.status) {
+          RideStatus.cancelled => 'Ride cancelled',
+          RideStatus.declined => 'Driver declined',
+          _ => 'Offer expired',
+        },
+        switch (trip.status) {
+          RideStatus.cancelled => 'Your ride has been cancelled.',
+          RideStatus.declined =>
+            'The driver declined. You can request another ride.',
+          _ =>
+            'The driver did not accept in time. You can request another ride.',
+        },
+        false,
+      ),
       TripError(:final message) => (
         'Unable to update your ride',
         message,
@@ -81,7 +98,7 @@ class TripStatusView extends StatelessWidget {
           Text(title, style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 12),
           Text(message),
-          if (trip != null) ...[
+          if (trip != null && state is! TripEnded) ...[
             const SizedBox(height: 24),
             SizedBox(
               height: 280,
@@ -105,7 +122,21 @@ class TripStatusView extends StatelessWidget {
               subtitle: Text(trip.dropoff.address),
             ),
           ],
-          if (state is TripCompleted)
+          if (trip?.status.canCancel == true)
+            Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: OutlinedButton(
+                onPressed: state is TripCancelling || state is TripLoading
+                    ? null
+                    : () => context.read<TripManagementBloc>().add(
+                        const CancelTripEvent(),
+                      ),
+                child: Text(
+                  state is TripCancelling ? 'Cancelling…' : 'Cancel ride',
+                ),
+              ),
+            ),
+          if (state is TripCompleted || state is TripEnded)
             Padding(
               padding: const EdgeInsets.only(top: 24),
               child: ElevatedButton(

@@ -7,6 +7,9 @@ export enum RideStatusEnum {
   ARRIVED = "arrived",
   IN_PROGRESS = "in_progress",
   COMPLETED = "completed",
+  CANCELLED = "cancelled",
+  EXPIRED = "expired",
+  DECLINED = "declined",
 }
 
 /** Live record at active_rides/{rideId}; timestamps are UTC Unix millis. */
@@ -21,6 +24,8 @@ export interface RideData {
   pickup: RideLocation;
   dropoff: RideLocation;
   createdAt: number;
+  offerExpiresAt?: number;
+  endedAt?: number;
   acceptedAt?: number;
   arrivedAt?: number;
   startedAt?: number;

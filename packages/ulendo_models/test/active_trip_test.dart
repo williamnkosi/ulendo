@@ -34,6 +34,14 @@ void main() {
     expect(trip.driverLocation, isNull);
   });
 
+  test('a request cancelled before assignment has no driver', () {
+    final trip = ActiveTrip.fromWire(
+      snapshot(status: 'cancelled')..remove('driverId'),
+    );
+    expect(trip.status, RideStatus.cancelled);
+    expect(trip.driverId, isNull);
+  });
+
   for (final status in RideStatus.values) {
     test('decodes ${status.wireValue} into a typed status', () {
       expect(

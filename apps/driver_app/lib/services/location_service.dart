@@ -10,6 +10,9 @@ import 'package:firebase_database/firebase_database.dart';
 class LocationService {
   final Future<Position> Function() _getPosition;
   final Future<LocationPermission> Function() _getPermission;
+  final Future<bool> Function() _serviceEnabled;
+  Future<void>? _fetching;
+  int _generation = 0;
 
   late final String _driverId;
   late final FirebaseDatabase _database;
@@ -31,8 +34,10 @@ class LocationService {
     String? driverId,
     Future<Position> Function()? getPosition,
     Future<LocationPermission> Function()? getPermission,
+    Future<bool> Function()? serviceEnabled,
   }) : _getPosition = getPosition ?? _readPosition,
-       _getPermission = getPermission ?? Geolocator.checkPermission {
+       _getPermission = getPermission ?? Geolocator.checkPermission,
+       _serviceEnabled = serviceEnabled ?? Geolocator.isLocationServiceEnabled {
     _driverId = driverId ?? FirebaseAuth.instance.currentUser?.uid ?? '';
     if (_driverId.isEmpty) {
       throw LocationServiceException('Driver not authenticated');
@@ -46,68 +51,88 @@ class LocationService {
   );
 
   /// Initialize location service
-  Future<void> initialize() async {
-    try {
-      print('Initializing LocationService...');
-      // Check location permissions
-      print('Checking location permissions...');
-      await _checkLocationPermissions();
-      print('Location permissions granted');
-    } catch (e) {
-      print('LocationService initialization failed: $e');
-      throw LocationServiceException(
-        'Failed to initialize location service: $e',
-      );
-    }
-  }
+  Future<void> initialize() => _checkLocationPermissions();
 
   /// Start streaming location data to Firebase
   /// [updateInterval] defines how often location is fetched and uploaded (default: 10 seconds)
   Future<void> startLocationStreaming({
     Duration updateInterval = _defaultUpdateInterval,
   }) async {
+    final generation = ++_generation;
+    _locationUpdateTimer?.cancel();
+    _locationUpdateTimer = null;
     try {
+      try {
+        await _fetching;
+      } catch (_) {}
+      if (generation != _generation) return;
       await initialize();
-
-      // Cancel any existing timer
-      _locationUpdateTimer?.cancel();
 
       // Fetch location immediately on start
       await _fetchAndUploadLocation(failOnError: true);
+      if (generation != _generation) return;
 
       // Set up periodic updates
       _locationUpdateTimer = Timer.periodic(updateInterval, (_) async {
         await _fetchAndUploadLocation();
       });
     } catch (e) {
-      throw LocationServiceException('Failed to start location streaming: $e');
+      if (e is LocationServiceException) rethrow;
+      throw LocationServiceException(
+        'Unable to start tracking. Check location settings and retry.',
+      );
     }
   }
 
   /// Fetch current location and upload to Firebase
   Future<void> _fetchAndUploadLocation({bool failOnError = false}) async {
+    if (_fetching != null) return;
+    final generation = _generation;
+    final task = _fetchLocation(generation);
+    _fetching = task;
     try {
-      final position = await _getPosition();
-
-      final locationData = LocationData(
-        driverId: _driverId,
-        latitude: position.latitude,
-        longitude: position.longitude,
-      );
-
-      await _uploadLocationToDatabase(locationData);
-      _currentLocation = locationData;
-      if (!_locationUpdates.isClosed) _locationUpdates.add(locationData);
-    } catch (e) {
-      if (failOnError) rethrow;
-      // Log error but don't throw - we want periodic updates to continue
-      print('Error fetching location: $e');
+      await task;
+    } catch (error) {
+      if (generation != _generation) return;
+      final issue = error is LocationServiceException
+          ? error
+          : LocationServiceException(
+              'Unable to get your location. Check GPS and try again.',
+            );
+      if (!_locationUpdates.isClosed) _locationUpdates.addError(issue);
+      if (failOnError) throw issue;
+    } finally {
+      if (identical(_fetching, task)) _fetching = null;
     }
+  }
+
+  Future<void> _fetchLocation(int generation) async {
+    await _checkLocationPermissions();
+    if (!await _serviceEnabled()) {
+      throw LocationServiceException('GPS is off. Turn on location services.');
+    }
+    final position = await _getPosition().timeout(const Duration(seconds: 10));
+    if (generation != _generation) return;
+    final location = LocationData(
+      driverId: _driverId,
+      latitude: position.latitude,
+      longitude: position.longitude,
+    );
+    await _uploadLocationToDatabase(location).timeout(
+      const Duration(seconds: 15),
+      onTimeout: () => throw LocationServiceException(
+        'Location updates are not reaching the server. Check your connection.',
+      ),
+    );
+    if (generation != _generation) return;
+    _currentLocation = location;
+    if (!_locationUpdates.isClosed) _locationUpdates.add(location);
   }
 
   /// Stop location streaming
   Future<void> stopLocationStreaming() async {
     try {
+      _generation++;
       // Cancel the timer
       _locationUpdateTimer?.cancel();
       _locationUpdateTimer = null;
@@ -144,7 +169,7 @@ class LocationService {
       print('Location uploaded successfully to ${target.path}');
     } catch (e) {
       throw LocationServiceException(
-        'Failed to upload location${target == null ? '' : ' to ${target.path}'}: $e',
+        'Location updates are not reaching the server. Check your connection.',
       );
     }
   }
@@ -169,7 +194,7 @@ class LocationService {
 
   /// Check if location services are enabled
   Future<bool> isLocationServiceEnabled() async {
-    return Geolocator.isLocationServiceEnabled();
+    return _serviceEnabled();
   }
 
   /// Check if location permissions are granted
@@ -177,11 +202,11 @@ class LocationService {
     final permission = await _getPermission();
     print('Location permission status: $permission');
 
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
+    if (permission != LocationPermission.whileInUse &&
+        permission != LocationPermission.always) {
       print('Location permissions denied: $permission');
       throw LocationServiceException(
-        'Location permissions are not granted. Please enable location permissions in app settings.',
+        'Location permission is off. Enable it in App settings.',
       );
     }
   }

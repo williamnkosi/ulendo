@@ -1,0 +1,66 @@
+# MVP launch checklist
+
+Recorded on 2026-11-29. These items remain open after the driver reliability
+work. Track completion here as each item is addressed; the existing automated
+checks do not establish launch readiness or locked-screen tracking reliability.
+
+## Open launch items
+
+- [ ] **Remove placeholder fare, distance, duration, and earnings figures.**
+  The driver offer currently displays `8.2 km`, `15 mins`, and `KES 450` in
+  [ride_details_page.dart](../../apps/driver_app/lib/rides/ride_details_page.dart).
+  Completion displays `KES 0` earnings in
+  [ride_completed_screen.dart](../../apps/driver_app/lib/home/widgets/ride_completed_screen.dart).
+  Show real values where available; otherwise hide the fields. Do not build an
+  earnings dashboard for this MVP.
+
+- [ ] **Enforce approved-driver eligibility on the backend.**
+  Going online checks the driver role, but
+  [database.rules.json](../../database.rules.json) still permits an owner to
+  write their driver record, including availability, directly. Matching does
+  not independently check approval. Restrict lifecycle writes to backend
+  operations and ensure only approved drivers can receive offers. Keep manual
+  approval for the controlled pilot. Verify an unapproved account cannot bypass
+  eligibility by writing availability or assignment fields directly.
+
+- [ ] **Record and enforce the agreed MVP payment method.**
+  The current ride request and ride model do not record the payment method.
+  Carry the single agreed method through the ride contract and enforce it on
+  the backend. Confirm the agreed method before implementation; this checklist
+  does not select one. Additional payment methods remain out of scope.
+
+- [ ] **Deploy the new backend changes and smoke-test both apps together.**
+  Deploy the required functions, rules, indexes, and scheduled cleanup to the
+  intended environment. Verify an approved driver can receive, accept, arrive,
+  start, and complete a rider's request. Also check cancellation, decline,
+  expiry, interrupted responses and retries, restart recovery, offline/sign-out
+  behavior, notification cleanup, and permission/tracking recovery. Record the
+  deployed revision, environment, devices, results, and unresolved failures
+  before closing this item. Repository commits alone do not prove deployment.
+
+## Deferred device verification
+
+- [ ] **Verify active-trip tracking on real phones with the screen locked and
+  the app in the background.**
+  Tracking code exists, but reliable background operation has not been
+  confirmed. On each supported Android/iOS platform, verify that the rider
+  continues receiving fresh driver locations during an active trip in both
+  conditions. Check recovery after returning to the app. Record device and OS,
+  permission settings, test duration, update gaps, and results. Address any
+  platform configuration or implementation gaps the tests reveal before marking
+  background tracking complete. Automated tests do not close this item.
+
+## Reliability work already addressed in code
+
+- Active-trip recovery, synchronization, rider cancellation, and offer expiry.
+- Trip action loading, repeated-tap protection, safe retries, and duplicate
+  transition protection; route failures do not block trip actions.
+- Backend decline, offline/sign-out guards, stale-offer cleanup, and notification
+  registration cleanup.
+- Working Settings controls, permission rechecks on return, visible tracking
+  failures, and retention of confirmed trip controls during connection loss.
+
+These implementation results remain subject to the deployment and device checks
+above. Deferred features remain deferred: automated onboarding/document uploads,
+ratings, earnings dashboards, in-app chat, advanced navigation, receipts, and
+disputes.

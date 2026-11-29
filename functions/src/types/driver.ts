@@ -15,6 +15,7 @@ export interface DriverState {
   geohash?: string;
   activeRideId?: string;
   fcmToken?: string;
+  fcmTokenUpdatedAt?: number | string;
 }
 
 /** Located driver eligible for matching. */

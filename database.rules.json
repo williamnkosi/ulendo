@@ -31,6 +31,7 @@
       }
     },
     "active_rides": {
+      ".indexOn": ["status"],
       "$rideId": {
         ".read": "auth != null && (data.child('riderId').val() === auth.uid || data.child('driverId').val() === auth.uid)",
         ".write": false,

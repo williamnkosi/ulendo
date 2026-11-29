@@ -8,6 +8,7 @@ import 'package:driver_app/home/home_page.dart';
 import 'package:driver_app/notifications/bloc/notification_hub_bloc.dart';
 import 'package:driver_app/rides/bloc/ride_management_bloc.dart';
 import 'package:driver_app/rides/ride_details_page.dart';
+import 'package:driver_app/rides/widgets/driver_recovery_panel.dart';
 import 'package:driver_app/services/location_service.dart';
 import 'package:driver_app/services/polyline_service.dart';
 import 'package:driver_app/services/ride_management_service.dart';
@@ -47,7 +48,9 @@ class _DriverShellState extends State<DriverShell> {
     // Create the bloc ONCE in initState, not in build()
     final userId = FirebaseAuth.instance.currentUser?.uid;
     _logger.d('Creating NotificationHubBloc with userId: $userId');
-    _notificationHubBloc = NotificationHubBloc(fcmService: FCMService());
+    _notificationHubBloc = NotificationHubBloc(
+      fcmService: context.read<FCMService>(),
+    );
     _logger.d('Adding InitializeNotificationHubEvent');
     _notificationHubBloc.add(
       InitializeNotificationHubEvent(driverId: userId ?? ''),
@@ -91,7 +94,7 @@ class _DriverShellState extends State<DriverShell> {
             return RideManagementBloc(
               locationService: LocationService(),
               polylineService: PolylineService(),
-              rideManagementService: RideManagementService(),
+              rideManagementService: context.read<RideManagementService>(),
             );
           },
         ),
@@ -109,8 +112,13 @@ class _DriverShellState extends State<DriverShell> {
           if (_offerRoute != null) return;
           final bloc = context.read<RideManagementBloc>();
           final route = MaterialPageRoute<void>(
-            builder: (_) => BlocProvider<RideManagementBloc>.value(
-              value: bloc,
+            builder: (_) => MultiBlocProvider(
+              providers: [
+                BlocProvider<RideManagementBloc>.value(value: bloc),
+                BlocProvider<PermissionsBloc>.value(
+                  value: context.read<PermissionsBloc>(),
+                ),
+              ],
               child: const RideDetailsPage(),
             ),
           );
@@ -120,7 +128,12 @@ class _DriverShellState extends State<DriverShell> {
           });
         },
         child: Scaffold(
-          body: _generatePage(),
+          body: Column(
+            children: [
+              const DriverRecoveryPanel(),
+              Expanded(child: _generatePage()),
+            ],
+          ),
           bottomNavigationBar: BottomNavigationBar(
             currentIndex: _selectedIndex,
             onTap: (value) => setState(() => _selectedIndex = value),

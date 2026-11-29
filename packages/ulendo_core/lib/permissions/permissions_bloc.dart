@@ -1,11 +1,9 @@
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:logger/logger.dart';
 
 import '../services/permissions_service.dart';
-import '../messaging/fcm_service.dart';
 
 part 'permissions_event.dart';
 part 'permissions_state.dart';
@@ -23,6 +21,7 @@ final _logger = Logger(
 /// PermissionsBloc handles permission requests and status tracking for ride-sharing
 class PermissionsBloc extends Bloc<PermissionsEvent, PermissionsState> {
   final PermissionsService _permissionsService;
+  bool _requestingDriver = false;
 
   PermissionsBloc({PermissionsService? permissionsService})
     : _permissionsService = permissionsService ?? PermissionsService(),
@@ -41,6 +40,8 @@ class PermissionsBloc extends Bloc<PermissionsEvent, PermissionsState> {
     RequestDriverPermissionsEvent event,
     Emitter<PermissionsState> emit,
   ) async {
+    if (_requestingDriver) return;
+    _requestingDriver = true;
     try {
       _logger.i('_onRequestDriverPermissions called');
       emit(const PermissionsLoading());
@@ -68,26 +69,13 @@ class PermissionsBloc extends Bloc<PermissionsEvent, PermissionsState> {
       );
 
       if (denied.isEmpty) {
-        // Initialize FCM after all permissions are granted
-        await _initializeFCM();
         emit(const PermissionsDriverGranted());
       }
     } catch (e) {
       _logger.e('Error in _onRequestDriverPermissions: $e');
       emit(PermissionsError(message: 'Failed to request permissions: $e'));
-    }
-  }
-
-  /// Initialize Firebase Cloud Messaging
-  Future<void> _initializeFCM() async {
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        final fcmService = FCMService();
-        await fcmService.initialize(user.uid);
-      }
-    } catch (e) {
-      print('Error initializing FCM: $e');
+    } finally {
+      _requestingDriver = false;
     }
   }
 
@@ -159,19 +147,24 @@ class PermissionsBloc extends Bloc<PermissionsEvent, PermissionsState> {
     CheckDriverPermissionsEvent event,
     Emitter<PermissionsState> emit,
   ) async {
+    if (_requestingDriver) return;
     try {
-      final granted = await _permissionsService.areDriverPermissionsGranted();
-
-      if (granted) {
-        emit(const PermissionsDriverGranted());
-      } else {
-        emit(
-          PermissionsSuccess(
-            grantedPermissions: const [],
-            deniedPermissions: PermissionsService.driverPermissions,
-          ),
+      final granted = <RideSharingPermission>[];
+      final denied = <RideSharingPermission>[];
+      for (final permission in PermissionsService.driverPermissions) {
+        final status = await _permissionsService.getPermissionStatus(
+          permission,
         );
+        (status.isGranted ? granted : denied).add(permission);
       }
+      emit(
+        denied.isEmpty
+            ? const PermissionsDriverGranted()
+            : PermissionsSuccess(
+                grantedPermissions: granted,
+                deniedPermissions: denied,
+              ),
+      );
     } catch (e) {
       emit(PermissionsError(message: 'Failed to check permissions: $e'));
     }
@@ -206,7 +199,15 @@ class PermissionsBloc extends Bloc<PermissionsEvent, PermissionsState> {
     Emitter<PermissionsState> emit,
   ) async {
     try {
-      await _permissionsService.openAppSettings();
+      final opened = await _permissionsService.openAppSettings();
+      if (!opened) {
+        emit(
+          const PermissionsError(
+            message:
+                'Unable to open Settings. Open your phone Settings manually.',
+          ),
+        );
+      }
     } catch (e) {
       emit(PermissionsError(message: 'Failed to open app settings: $e'));
     }

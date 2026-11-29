@@ -35,6 +35,35 @@ void main() {
     },
   );
 
+  test(
+    'cancellation sends the ride identity and validates its outcome',
+    () async {
+      final callable = _FakeCallable(
+        response: {'rideId': 'ride-123', 'status': 'cancelled'},
+      );
+      final functions = _FakeFunctions(callable);
+      final repository = TripManagementRepositoryImpl(functions: functions);
+      await repository.cancelTrip(rideId: 'ride-123');
+      expect(functions.calledName, 'cancelRideFunction');
+      expect(callable.parameters, {'rideId': 'ride-123'});
+    },
+  );
+
+  for (final response in [
+    {'rideId': 'other', 'status': 'cancelled'},
+    {'rideId': 'ride-123', 'status': 'accepted'},
+  ]) {
+    test('cancellation rejects mismatched acknowledgement $response', () async {
+      final repository = TripManagementRepositoryImpl(
+        functions: _FakeFunctions(_FakeCallable(response: response)),
+      );
+      await expectLater(
+        repository.cancelTrip(rideId: 'ride-123'),
+        throwsFormatException,
+      );
+    });
+  }
+
   for (final response in <Object?>[
     null,
     'invalid',

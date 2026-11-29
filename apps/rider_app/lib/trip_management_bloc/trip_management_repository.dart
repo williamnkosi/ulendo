@@ -9,9 +9,7 @@ import 'package:ulendo_models/models/rider_command.dart';
 import 'package:ulendo_models/models/active_trip.dart';
 import 'package:ulendo_models/models/ride_status.dart';
 
-/// Supported rider commands for the happy-path milestone.
-/// Live trip tracking will use database streams, not additional callables.
-/// Cancellation and ratings are deferred; completion belongs to the driver.
+/// Rider commands and backend-confirmed trip tracking.
 abstract class TripManagementRepository extends Equatable {
   /// Emits the initial assignment and subsequent changes; null means no ride.
   Stream<String?> watchActiveRideId();
@@ -21,6 +19,8 @@ abstract class TripManagementRepository extends Equatable {
 
   /// Completion must be confirmed by the backend's saved history record.
   Future<ActiveTrip> getCompletedTrip({required String rideId});
+  Future<ActiveTrip> getEndedTrip({required String rideId});
+  Future<void> cancelTrip({required String rideId});
 
   /// Request a new trip
   Future<RideRequestResult> requestTrip({
@@ -64,6 +64,46 @@ class TripManagementRepositoryImpl extends TripManagementRepository {
       throw const FormatException('Invalid completed ride');
     }
     return trip;
+  }
+
+  @override
+  Future<ActiveTrip> getEndedTrip({required String rideId}) async {
+    if (!RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(rideId)) {
+      throw const FormatException('Invalid ride ID');
+    }
+    final uid = (_auth ?? FirebaseAuth.instance).currentUser?.uid;
+    if (uid == null) throw StateError('Sign in to view your ride');
+    final snapshot = await (_database ?? FirebaseDatabase.instance)
+        .ref('active_rides/$rideId')
+        .get();
+    final trip = ActiveTrip.fromWire(snapshot.value);
+    if (trip.rideId != rideId ||
+        trip.riderId != uid ||
+        (trip.status != RideStatus.cancelled &&
+            trip.status != RideStatus.expired &&
+            trip.status != RideStatus.declined)) {
+      throw const FormatException('Ride outcome is not confirmed');
+    }
+    return trip;
+  }
+
+  @override
+  Future<void> cancelTrip({required String rideId}) async {
+    if (!RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(rideId)) {
+      throw const FormatException('Invalid ride ID');
+    }
+    final result = await _functions
+        .httpsCallable('cancelRideFunction')
+        .call<dynamic>({'rideId': rideId});
+    final data = result.data;
+    if (data is! Map ||
+        data['rideId'] != rideId ||
+        ![
+          RideStatus.cancelled,
+          RideStatus.expired,
+        ].contains(RideStatus.fromWire(data['status']))) {
+      throw const FormatException('Invalid cancellation response');
+    }
   }
 
   @override
