@@ -9,6 +9,7 @@ import {
 import {
   DriverPresence, hasLiveConnection, isRecent, LOCATION_MAX_AGE_MS,
 } from "../drivers/connection_health_helper";
+import { OFFER_DURATION_MS } from "./end_ride_helper";
 
 interface MatchingState {
   drivers?: Record<string, DriverState>;
@@ -71,6 +72,7 @@ export async function matchDriver(
         ...current.active_rides,
         [ride.rideId]: {
           ...live, driverId: selectedId, status: RideStatusEnum.OFFERED,
+          offerExpiresAt: now + OFFER_DURATION_MS,
         },
       },
     };
