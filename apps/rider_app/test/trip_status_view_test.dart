@@ -131,6 +131,56 @@ void main() {
     expect(find.byType(GoogleMap), findsNothing);
   });
 
+  testWidgets('stalled outcome lookup times out and ignores a late result', (
+    tester,
+  ) async {
+    final repository = MockTrips();
+    final pointers = StreamController<String?>();
+    final snapshots = StreamController<ActiveTrip?>();
+    final history = Completer<ActiveTrip>();
+    when(() => repository.watchActiveRideId())
+        .thenAnswer((_) => pointers.stream);
+    when(() => repository.watchTrip(rideId: 'ride-123'))
+        .thenAnswer((_) => snapshots.stream);
+    when(() => repository.getEndedTrip(rideId: 'ride-123'))
+        .thenThrow(StateError('No terminal live record'));
+    when(() => repository.getCompletedTrip(rideId: 'ride-123'))
+        .thenAnswer((_) => history.future);
+    final bloc = TripManagementBloc(repository: repository);
+    addTearDown(() async {
+      await bloc.close();
+      await pointers.close();
+      await snapshots.close();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BlocProvider.value(
+          value: bloc,
+          child: BlocBuilder<TripManagementBloc, TripManagementState>(
+            builder: (_, state) => Scaffold(body: TripStatusView(state: state)),
+          ),
+        ),
+      ),
+    );
+    pointers.add('ride-123');
+    await tester.pump();
+    snapshots.add(trip(RideStatus.inProgress));
+    await tester.pump();
+    pointers.add(null);
+    await tester.pump();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(Duration.zero);
+    });
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pumpAndSettle();
+    expect(find.text('Retry ride outcome'), findsOneWidget);
+    expect(bloc.state.activeRideId, 'ride-123');
+    history.complete(trip(RideStatus.completed));
+    await tester.pump();
+    expect(bloc.state, isA<TripError>());
+    expect(find.text('Back to Home'), findsNothing);
+  });
+
   testWidgets('loading does not display invented ride details', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
@@ -173,7 +223,7 @@ void main() {
   });
 
   testWidgets(
-    'request screen follows backend updates through completion and home',
+    'request screen recovers failed completion lookup through retry and home',
     (tester) async {
       dotenv.loadFromString(envString: 'GOOGLE_PLACES_API_KEY=test');
       final repository = MockTrips();
@@ -184,7 +234,7 @@ void main() {
       when(() => repository.watchTrip(rideId: 'ride-123'))
           .thenAnswer((_) => snapshots.stream);
       when(() => repository.getCompletedTrip(rideId: 'ride-123'))
-          .thenAnswer((_) async => trip(RideStatus.completed));
+          .thenThrow(StateError('History unavailable'));
       when(
         () => repository.requestTrip(
           pickup: trip(RideStatus.requested).pickup,
@@ -247,6 +297,14 @@ void main() {
         await Future<void>.delayed(Duration.zero);
       });
       await tester.pumpAndSettle();
+      expect(bloc.state, isA<TripError>());
+      expect(find.text('Retry ride outcome'), findsOneWidget);
+      expect(find.text('Back to Home'), findsNothing);
+      expect(find.text('Search Rides'), findsNothing);
+      when(() => repository.getCompletedTrip(rideId: 'ride-123'))
+          .thenAnswer((_) async => trip(RideStatus.completed));
+      await tester.tap(find.text('Retry ride outcome'));
+      await tester.pumpAndSettle();
       expect(bloc.state, isA<TripCompleted>());
       await tester.pump();
       expect(find.text('Ride completed'), findsOneWidget);
@@ -255,7 +313,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(bloc.state, isA<TripInitial>());
       expect(find.text('Search Rides'), findsOneWidget);
-      verify(() => repository.getCompletedTrip(rideId: 'ride-123')).called(1);
+      verify(() => repository.getCompletedTrip(rideId: 'ride-123')).called(2);
     },
   );
 }

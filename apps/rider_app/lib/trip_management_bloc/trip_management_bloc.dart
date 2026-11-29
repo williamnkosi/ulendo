@@ -15,6 +15,13 @@ class TripManagementBloc
       super(const TripInitial()) {
     on<RequestTripEvent>(_onRequestTrip);
     on<CancelTripEvent>(_onCancelTrip);
+    on<RetryTripOutcomeEvent>((event, emit) async {
+      final current = state;
+      if (current is! TripError || !current.canRetryOutcome) return;
+      final rideId = current.activeRideId;
+      if (rideId == null) return;
+      await _loadOutcome(rideId, current.activeTrip, emit);
+    });
     on<DismissTripCompletionEvent>((event, emit) {
       if (state is TripCompleted || state is TripEnded) {
         emit(const TripInitial());
@@ -96,43 +103,7 @@ class TripManagementBloc
     _tripSubscription = null;
     await previous?.cancel();
     if (rideId == null && previousRideId != null) {
-      try {
-        ActiveTrip completed;
-        if (previousTrip?.status.canCancel == true) {
-          completed = await _repository.getEndedTrip(rideId: previousRideId);
-        } else if (previousTrip == null) {
-          try {
-            completed = await _repository.getEndedTrip(rideId: previousRideId);
-          } catch (_) {
-            completed = await _repository.getCompletedTrip(
-              rideId: previousRideId,
-            );
-          }
-        } else {
-          completed = await _repository.getCompletedTrip(
-            rideId: previousRideId,
-          );
-        }
-        if (!emit.isDone &&
-            state.activeRideId == previousRideId &&
-            state is! TripCompleted &&
-            state is! TripEnded) {
-          emit(TripManagementState.fromTrip(completed));
-        }
-      } catch (error) {
-        if (!emit.isDone &&
-            state.activeRideId == previousRideId &&
-            state is! TripCompleted &&
-            state is! TripEnded) {
-          emit(
-            TripError(
-              message: 'Unable to load ride outcome: $error',
-              rideId: previousRideId,
-              trip: previousTrip,
-            ),
-          );
-        }
-      }
+      await _loadOutcome(previousRideId, previousTrip, emit);
       return;
     }
     if (isClosed ||
@@ -151,6 +122,48 @@ class TripManagementBloc
             if (!isClosed) add(TripWatchFailedEvent(rideId, error.toString()));
           },
         );
+  }
+
+  Future<void> _loadOutcome(
+    String previousRideId,
+    ActiveTrip? previousTrip,
+    Emitter<TripManagementState> emit,
+  ) async {
+    if (state.activeRideId != previousRideId) return;
+    emit(TripLoading(rideId: previousRideId));
+    try {
+      // A stale live phase cannot determine whether the ride ended or
+      // completed while disconnected. Reconcile both backend records.
+      final completed = await (() async {
+        try {
+          return await _repository.getEndedTrip(rideId: previousRideId);
+        } catch (_) {
+          return await _repository.getCompletedTrip(rideId: previousRideId);
+        }
+      })().timeout(const Duration(seconds: 15));
+      if (!emit.isDone &&
+          state.activeRideId == previousRideId &&
+          state is! TripCompleted &&
+          state is! TripEnded) {
+        emit(TripManagementState.fromTrip(completed));
+      }
+    } catch (error) {
+      if (!emit.isDone &&
+          state.activeRideId == previousRideId &&
+          state is! TripCompleted &&
+          state is! TripEnded) {
+        emit(
+          TripError(
+            message:
+                'Unable to confirm how your ride ended. '
+                'Check your connection and retry.',
+            canRetryOutcome: true,
+            rideId: previousRideId,
+            trip: previousTrip,
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _onRequestTrip(

@@ -322,6 +322,74 @@ void main() {
   });
 
   test(
+    'outcome retry confirms completion before allowing another request',
+    () async {
+      when(() => repository.getCompletedTrip(rideId: 'ride-123'))
+          .thenThrow(StateError('Offline'));
+      await assign();
+      await snapshot(trip(RideStatus.inProgress));
+      final failed = bloc.stream.firstWhere((s) => s is TripError);
+      pointers.add(null);
+      await failed;
+      expect((bloc.state as TripError).canRetryOutcome, isTrue);
+      bloc.add(request);
+      await Future<void>.delayed(Duration.zero);
+      verifyNever(
+        () => repository.requestTrip(pickup: pickup, dropoff: dropoff),
+      );
+      when(() => repository.getCompletedTrip(rideId: 'ride-123'))
+          .thenAnswer((_) async => trip(RideStatus.completed));
+      final completed = bloc.stream.firstWhere((s) => s is TripCompleted);
+      bloc.add(const RetryTripOutcomeEvent());
+      await completed;
+      final dismissed = bloc.stream.firstWhere((s) => s is TripInitial);
+      bloc.add(const DismissTripCompletionEvent());
+      await dismissed;
+      final requesting = bloc.stream.firstWhere((s) => s is TripRequesting);
+      bloc.add(request);
+      await requesting;
+      verify(() => repository.requestTrip(pickup: pickup, dropoff: dropoff))
+          .called(1);
+    },
+  );
+
+  test(
+    'repeated retry taps run one lookup and failures remain retryable',
+    () async {
+      when(() => repository.getCompletedTrip(rideId: 'ride-123'))
+          .thenThrow(StateError('Offline'));
+      await assign();
+      await snapshot(trip(RideStatus.inProgress));
+      final failed = bloc.stream.firstWhere((s) => s is TripError);
+      pointers.add(null);
+      await failed;
+      clearInteractions(repository);
+      final history = Completer<ActiveTrip>();
+      when(() => repository.getCompletedTrip(rideId: 'ride-123'))
+          .thenAnswer((_) => history.future);
+      bloc.add(const RetryTripOutcomeEvent());
+      bloc.add(const RetryTripOutcomeEvent());
+      await Future<void>.delayed(Duration.zero);
+      expect(bloc.state, isA<TripLoading>());
+      verify(() => repository.getCompletedTrip(rideId: 'ride-123')).called(1);
+      final retried = bloc.stream.firstWhere((s) => s is TripError);
+      history.completeError(StateError('Still offline'));
+      await retried;
+      expect((bloc.state as TripError).canRetryOutcome, isTrue);
+      expect(bloc.state.activeTrip?.status, RideStatus.inProgress);
+    },
+  );
+
+  test('a stale pre-pickup snapshot can reconcile a completed ride', () async {
+    await assign();
+    await snapshot(trip(RideStatus.accepted));
+    final completed = bloc.stream.firstWhere((s) => s is TripCompleted);
+    pointers.add(null);
+    await completed;
+    expect(bloc.state.activeTrip?.status, RideStatus.completed);
+  });
+
+  test(
     'switching assignments cancels the old listener and ignores stale phases',
     () async {
       await assign();

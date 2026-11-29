@@ -9,6 +9,7 @@ sealed class TripManagementEvent with _$TripManagementEvent {
   const factory TripManagementEvent.dismissCompletion() =
       DismissTripCompletionEvent;
   const factory TripManagementEvent.cancel() = CancelTripEvent;
+  const factory TripManagementEvent.retryOutcome() = RetryTripOutcomeEvent;
   const factory TripManagementEvent.request({
     required Location pickup,
     required Location dropoff,

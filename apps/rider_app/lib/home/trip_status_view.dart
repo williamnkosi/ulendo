@@ -100,6 +100,16 @@ class TripStatusView extends StatelessWidget {
           Text(title, style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 12),
           Text(message),
+          if (state case TripError(canRetryOutcome: true))
+            Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: ElevatedButton(
+                onPressed: () => context.read<TripManagementBloc>().add(
+                  const RetryTripOutcomeEvent(),
+                ),
+                child: const Text('Retry ride outcome'),
+              ),
+            ),
           if (trip != null && state is! TripEnded) ...[
             const SizedBox(height: 24),
             SizedBox(
@@ -124,7 +134,8 @@ class TripStatusView extends StatelessWidget {
               subtitle: Text(trip.dropoff.address),
             ),
           ],
-          if (trip?.status.canCancel == true)
+          if (trip?.status.canCancel == true &&
+              !(state is TripError && (state as TripError).canRetryOutcome))
             Padding(
               padding: const EdgeInsets.only(top: 24),
               child: OutlinedButton(
