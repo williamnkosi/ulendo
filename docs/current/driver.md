@@ -24,8 +24,12 @@ Restart and reconnect restore the current assignment without requiring FCM or
 another go-online command. Reassignment replaces the previous listener; clearing
 the assignment removes its controls. Late route, history, and callable results
 cannot restore an older trip. Missing/malformed records and stream failures show
-a synchronization retry. Command failures also expose synchronization retry;
-preserving all trip controls through action errors remains unfinished work.
+a synchronization retry. Trip action progress and errors are separate from
+the confirmed trip phase: submitting, awaiting confirmation, and failure feedback
+appear inline while the offer, route, or waiting screen stays visible. Feedback
+survives location updates and clears when the trip changes phase or assignment.
+An error can be dismissed without resetting the trip. Backend reconciliation
+before retrying an uncertain action remains unfinished work.
 
 The completion callable archives the ride in Firestore before removing live
 records and pointers. When a known in-progress assignment disappears, the app
