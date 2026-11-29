@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -6,6 +7,7 @@ import 'package:ulendo_models/models/location.dart';
 import 'package:ulendo_models/models/ride_request_result.dart';
 import 'package:ulendo_models/models/rider_command.dart';
 import 'package:ulendo_models/models/active_trip.dart';
+import 'package:ulendo_models/models/ride_status.dart';
 
 /// Supported rider commands for the happy-path milestone.
 /// Live trip tracking will use database streams, not additional callables.
@@ -16,6 +18,9 @@ abstract class TripManagementRepository extends Equatable {
 
   /// Decodes the initial live record and subsequent status/location updates.
   Stream<ActiveTrip?> watchTrip({required String rideId});
+
+  /// Completion must be confirmed by the backend's saved history record.
+  Future<ActiveTrip> getCompletedTrip({required String rideId});
 
   /// Request a new trip
   Future<RideRequestResult> requestTrip({
@@ -29,14 +34,37 @@ class TripManagementRepositoryImpl extends TripManagementRepository {
   final FirebaseFunctions _functions;
   final FirebaseDatabase? _database;
   final FirebaseAuth? _auth;
+  final FirebaseFirestore? _firestore;
 
   TripManagementRepositoryImpl({
     FirebaseFunctions? functions,
     FirebaseDatabase? database,
     FirebaseAuth? auth,
+    FirebaseFirestore? firestore,
   }) : _functions = functions ?? FirebaseFunctions.instance,
        _database = database,
-       _auth = auth;
+       _auth = auth,
+       _firestore = firestore;
+
+  @override
+  Future<ActiveTrip> getCompletedTrip({required String rideId}) async {
+    if (!RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(rideId)) {
+      throw const FormatException('Invalid ride ID');
+    }
+    final uid = (_auth ?? FirebaseAuth.instance).currentUser?.uid;
+    if (uid == null) throw StateError('Sign in to view your completed ride');
+    final snapshot = await (_firestore ?? FirebaseFirestore.instance)
+        .collection('rides')
+        .doc(rideId)
+        .get(const GetOptions(source: Source.server));
+    final trip = ActiveTrip.fromWire(snapshot.data());
+    if (trip.rideId != rideId ||
+        trip.riderId != uid ||
+        trip.status != RideStatus.completed) {
+      throw const FormatException('Invalid completed ride');
+    }
+    return trip;
+  }
 
   @override
   Stream<String?> watchActiveRideId() async* {

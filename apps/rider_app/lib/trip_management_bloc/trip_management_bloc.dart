@@ -14,9 +14,12 @@ class TripManagementBloc
     : _repository = repository,
       super(const TripInitial()) {
     on<RequestTripEvent>(_onRequestTrip);
+    on<DismissTripCompletionEvent>((event, emit) {
+      if (state is TripCompleted) emit(const TripInitial());
+    });
     on<ActiveRideIdChangedEvent>(_onActiveRideIdChanged);
     on<TripSnapshotEvent>((event, emit) {
-      if (event.rideId != state.activeRideId) return;
+      if (event.rideId != state.activeRideId || state is TripCompleted) return;
       final trip = event.trip;
       if (trip != null && trip.rideId != event.rideId) return;
       emit(
@@ -26,7 +29,7 @@ class TripManagementBloc
       );
     });
     on<TripWatchFailedEvent>((event, emit) {
-      if (event.rideId != state.activeRideId) return;
+      if (event.rideId != state.activeRideId || state is TripCompleted) return;
       emit(
         TripError(
           message: event.message,
@@ -64,10 +67,44 @@ class TripManagementBloc
   ) async {
     if (event.rideId == state.activeRideId) return;
     final rideId = event.rideId;
-    emit(rideId == null ? const TripInitial() : TripLoading(rideId: rideId));
+    final previousRideId = state.activeRideId;
+    final previousTrip = state.activeTrip;
+    if (rideId == null && state is TripCompleted) return;
+    emit(
+      rideId == null
+          ? previousRideId == null
+                ? const TripInitial()
+                : TripLoading(rideId: previousRideId)
+          : TripLoading(rideId: rideId),
+    );
     final previous = _tripSubscription;
     _tripSubscription = null;
     await previous?.cancel();
+    if (rideId == null && previousRideId != null) {
+      try {
+        final completed = await _repository.getCompletedTrip(
+          rideId: previousRideId,
+        );
+        if (!emit.isDone &&
+            state.activeRideId == previousRideId &&
+            state is! TripCompleted) {
+          emit(TripCompleted(trip: completed));
+        }
+      } catch (error) {
+        if (!emit.isDone &&
+            state.activeRideId == previousRideId &&
+            state is! TripCompleted) {
+          emit(
+            TripError(
+              message: 'Unable to load completed ride: $error',
+              rideId: previousRideId,
+              trip: previousTrip,
+            ),
+          );
+        }
+      }
+      return;
+    }
     if (isClosed ||
         emit.isDone ||
         rideId == null ||

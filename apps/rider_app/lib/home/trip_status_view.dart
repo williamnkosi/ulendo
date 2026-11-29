@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../trip_management_bloc/trip_management_state.dart';
 import 'trip_map.dart';
+import '../trip_management_bloc/trip_management_bloc.dart';
+import '../trip_management_bloc/trip_management_event.dart';
 
 /// Displays only progress confirmed by the backend.
 class TripStatusView extends StatelessWidget {
@@ -102,6 +105,19 @@ class TripStatusView extends StatelessWidget {
               subtitle: Text(trip.dropoff.address),
             ),
           ],
+          if (state is TripCompleted)
+            Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: ElevatedButton(
+                onPressed: () {
+                  context.read<TripManagementBloc>().add(
+                    const DismissTripCompletionEvent(),
+                  );
+                  Navigator.of(context).popUntil((route) => route.isFirst);
+                },
+                child: const Text('Back to Home'),
+              ),
+            ),
         ],
       ),
     );

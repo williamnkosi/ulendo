@@ -51,6 +51,8 @@ void main() {
         .thenAnswer((_) => trips.stream);
     when(() => repository.requestTrip(pickup: pickup, dropoff: dropoff))
         .thenAnswer((_) async => response);
+    when(() => repository.getCompletedTrip(rideId: 'ride-123'))
+        .thenAnswer((_) async => trip(RideStatus.completed));
     bloc = TripManagementBloc(repository: repository);
   });
   tearDown(() async {
@@ -189,10 +191,66 @@ void main() {
     await missing;
     expect(bloc.state.activeTrip, isNull);
     expect(bloc.state.activeRideId, 'ride-123');
-    final cleared = bloc.stream.firstWhere((s) => s is TripInitial);
+    final cleared = bloc.stream.firstWhere((s) => s is TripCompleted);
     pointers.add(null);
     await cleared;
+    expect(bloc.state.activeTrip?.status, RideStatus.completed);
+    final dismissed = bloc.stream.firstWhere((s) => s is TripInitial);
+    bloc.add(const DismissTripCompletionEvent());
+    await dismissed;
     expect(bloc.state.activeRideId, isNull);
+  });
+
+  test(
+    'pointer removal confirms completion without a final live snapshot',
+    () async {
+      await assign();
+      await snapshot(trip(RideStatus.inProgress));
+      final completed = bloc.stream.firstWhere((s) => s is TripCompleted);
+      pointers.add(null);
+      await completed;
+      verify(() => repository.getCompletedTrip(rideId: 'ride-123')).called(1);
+      expect(trips.hasListener, isFalse);
+    },
+  );
+
+  test('a failed history read does not fabricate completion', () async {
+    when(() => repository.getCompletedTrip(rideId: 'ride-123'))
+        .thenThrow(StateError('History unavailable'));
+    await assign();
+    await snapshot(trip(RideStatus.inProgress));
+    final failed = bloc.stream.firstWhere((s) => s is TripError);
+    pointers.add(null);
+    await failed;
+    expect(bloc.state.activeTrip?.status, RideStatus.inProgress);
+    expect(bloc.state, isNot(isA<TripCompleted>()));
+  });
+
+  test('a delayed history result cannot overwrite a new assignment', () async {
+    final history = Completer<ActiveTrip>();
+    final entered = Completer<void>();
+    when(() => repository.getCompletedTrip(rideId: 'ride-123')).thenAnswer((_) {
+      entered.complete();
+      return history.future;
+    });
+    await assign();
+    pointers.add(null);
+    await entered.future;
+    final nextTrips = StreamController<ActiveTrip?>();
+    when(() => repository.watchTrip(rideId: 'ride-2'))
+        .thenAnswer((_) => nextTrips.stream);
+    final next = bloc.stream.firstWhere(
+      (s) => s.activeTrip?.rideId == 'ride-2',
+    );
+    pointers.add('ride-2');
+    nextTrips.add(trip(RideStatus.offered, id: 'ride-2'));
+    await next;
+    history.complete(trip(RideStatus.completed));
+    await Future<void>.delayed(Duration.zero);
+    expect(bloc.state, isA<TripOffered>());
+    expect(bloc.state.activeRideId, 'ride-2');
+    await bloc.close();
+    await nextTrips.close();
   });
 
   test(
