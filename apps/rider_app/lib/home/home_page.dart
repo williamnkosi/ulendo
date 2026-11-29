@@ -15,7 +15,17 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      BlocBuilder<TripManagementBloc, TripManagementState>(
+        builder: (context, state) {
+          if (state is TripRequesting || state.activeRideId != null) {
+            return const RideRequestPage();
+          }
+          return _buildHome(context);
+        },
+      );
+
+  Widget _buildHome(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Home')),
       body: BlocListener<PermissionsBloc, PermissionsState>(
