@@ -14,6 +14,7 @@ import 'package:ulendo_models/models/driver_status.dart';
 import 'package:ulendo_models/models/location.dart';
 import 'package:ulendo_models/models/location_data.dart';
 import 'package:ulendo_models/models/ride_status.dart';
+import 'package:ulendo_models/models/ride_command.dart';
 
 class MockPresence extends Mock implements DriverPresenceService {}
 
@@ -50,6 +51,19 @@ void main() {
       await Future<void>.delayed(Duration.zero);
     }
   }
+
+  Object? tripDetails(RideManagementState state) => switch (state) {
+    RideOffered(:final notification) => notification,
+    EnRouteToPickup(:final rideId, :final rideRequest, :final polylines) => [
+      rideId,
+      rideRequest,
+      polylines,
+    ],
+    Waiting(:final rideId, :final rideRequest) => (rideId, rideRequest),
+    EnRouteToDestination(:final rideId, :final rideRequest, :final polylines) =>
+      [rideId, rideRequest, polylines],
+    _ => null,
+  };
 
   Future<void> publish(
     ActiveTrip? active, {
@@ -126,6 +140,126 @@ void main() {
     expect(bloc.canChangeAvailability, isFalse);
     verify(() => presence.start()).called(1);
   });
+
+  final actions = [
+    (RideStatus.offered, RideCommand.accept, const AcceptRideEvent()),
+    (
+      RideStatus.accepted,
+      RideCommand.arriveAtPickup,
+      const ArrivedAtPickupEvent(),
+    ),
+    (RideStatus.arrived, RideCommand.start, const PassengerPickedUpEvent()),
+    (RideStatus.inProgress, RideCommand.complete, const CompleteRideEvent()),
+  ];
+  for (final (phase, command, event) in actions) {
+    test(
+      '${command.name} loading and failure preserve trip phase and location updates',
+      () async {
+        final response = Completer<void>();
+        switch (command) {
+          case RideCommand.accept:
+            when(() => commands.acceptRide('ride-123'))
+                .thenAnswer((_) => response.future);
+          case RideCommand.arriveAtPickup:
+            when(() => commands.arriveAtPickup('ride-123'))
+                .thenAnswer((_) => response.future);
+          case RideCommand.start:
+            when(() => commands.startRide('ride-123'))
+                .thenAnswer((_) => response.future);
+          case RideCommand.complete:
+            when(() => commands.completeRide('ride-123'))
+                .thenAnswer((_) => response.future);
+        }
+        await publish(trip(phase));
+        final originalType = bloc.state.runtimeType;
+        final originalTrip = tripDetails(bloc.state);
+        bloc.add(event);
+        await flush();
+        expect(bloc.state.runtimeType, originalType);
+        expect(
+          bloc.state.actionFeedback,
+          TripActionFeedback.submitting(command),
+        );
+        response.completeError(RideManagementException('Rejected'));
+        await flush();
+        expect(bloc.state.runtimeType, originalType);
+        final failure = bloc.state.actionFeedback;
+        expect(tripDetails(bloc.state), originalTrip);
+        expect(
+          failure,
+          isA<TripActionFailure>().having((s) => s.command, 'command', command),
+        );
+        bloc.add(
+          const UpdateLocationEvent(
+            LocationData(driverId: 'driver-123', latitude: 1.1, longitude: 2.1),
+          ),
+        );
+        await flush();
+        expect(bloc.state.runtimeType, originalType);
+        expect(bloc.state.actionFeedback, failure);
+        expect(tripDetails(bloc.state), originalTrip);
+        expect(observed.whereType<RideManagementError>(), isEmpty);
+        bloc.add(const DismissActionFeedbackEvent());
+        await flush();
+        expect(bloc.state.runtimeType, originalType);
+        expect(bloc.state.actionFeedback, const TripActionFeedback.idle());
+      },
+    );
+  }
+
+  test(
+    'acknowledgement waits inline until the confirmed phase advances',
+    () async {
+      await publish(trip(RideStatus.offered));
+      bloc.add(const AcceptRideEvent());
+      await flush();
+      expect(bloc.state, isA<RideOffered>());
+      expect(
+        bloc.state.actionFeedback,
+        const TripActionFeedback.awaitingConfirmation(RideCommand.accept),
+      );
+      await publish(trip(RideStatus.accepted));
+      expect(bloc.state, isA<EnRouteToPickup>());
+      expect(bloc.state.actionFeedback, const TripActionFeedback.idle());
+    },
+  );
+
+  test(
+    'same-phase snapshots do not discard a pending action failure',
+    () async {
+      final response = Completer<void>();
+      when(() => commands.acceptRide('ride-123'))
+          .thenAnswer((_) => response.future);
+      await publish(trip(RideStatus.offered));
+      bloc.add(const AcceptRideEvent());
+      await flush();
+      await publish(trip(RideStatus.offered));
+      response.completeError(RideManagementException('Response lost'));
+      await flush();
+      expect(bloc.state, isA<RideOffered>());
+      expect(bloc.state.actionFeedback, isA<TripActionFailure>());
+    },
+  );
+
+  test(
+    'a late failure cannot attach to an advanced or replacement trip',
+    () async {
+      final response = Completer<void>();
+      when(() => commands.acceptRide('ride-123'))
+          .thenAnswer((_) => response.future);
+      await publish(trip(RideStatus.offered));
+      bloc.add(const AcceptRideEvent());
+      await flush();
+      await publish(trip(RideStatus.accepted));
+      response.completeError(RideManagementException('Late response'));
+      await flush();
+      expect(bloc.state, isA<EnRouteToPickup>());
+      expect(bloc.state.actionFeedback, const TripActionFeedback.idle());
+      await publish(trip(RideStatus.offered, id: 'replacement'));
+      expect((bloc.state as RideOffered).notification.rideId, 'replacement');
+      expect(bloc.state.actionFeedback, const TripActionFeedback.idle());
+    },
+  );
 
   for (final status in [DriverStatus.offline, DriverStatus.available]) {
     test(
