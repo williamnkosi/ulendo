@@ -1,74 +1,59 @@
-import 'package:equatable/equatable.dart';
+import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:ulendo_models/models/active_trip.dart';
+import 'package:ulendo_models/models/ride_status.dart';
 
-/// Base sealed class for all TripManagement states
-sealed class TripManagementState extends Equatable {
-  const TripManagementState();
+part 'trip_management_state.freezed.dart';
 
-  @override
-  List<Object?> get props => [];
-}
+@freezed
+sealed class TripManagementState with _$TripManagementState {
+  const TripManagementState._();
 
-/// Initial state - no active trip
-class TripInitial extends TripManagementState {
-  const TripInitial();
-}
+  const factory TripManagementState.initial() = TripInitial;
+  const factory TripManagementState.requesting() = TripRequesting;
+  const factory TripManagementState.loading({required String rideId}) =
+      TripLoading;
+  const factory TripManagementState.searching({required ActiveTrip trip}) =
+      TripSearching;
+  const factory TripManagementState.offered({required ActiveTrip trip}) =
+      TripOffered;
+  const factory TripManagementState.accepted({required ActiveTrip trip}) =
+      TripAccepted;
+  const factory TripManagementState.waitingForPickup({
+    required ActiveTrip trip,
+  }) = WaitingForPickup;
+  const factory TripManagementState.inProgress({required ActiveTrip trip}) =
+      TripInProgress;
+  const factory TripManagementState.completed({required ActiveTrip trip}) =
+      TripCompleted;
+  const factory TripManagementState.error({
+    required String message,
+    String? rideId,
+    ActiveTrip? trip,
+  }) = TripError;
 
-/// Loading state while requesting a trip
-class TripSearching extends TripManagementState {
-  const TripSearching();
-}
+  static TripManagementState fromTrip(ActiveTrip trip) => switch (trip.status) {
+    RideStatus.requested => TripSearching(trip: trip),
+    RideStatus.offered => TripOffered(trip: trip),
+    RideStatus.accepted => TripAccepted(trip: trip),
+    RideStatus.arrived => WaitingForPickup(trip: trip),
+    RideStatus.inProgress => TripInProgress(trip: trip),
+    RideStatus.completed => TripCompleted(trip: trip),
+  };
 
-/// A driver has been found and accepted the trip
-class TripAccepted extends TripManagementState {
-  const TripAccepted();
-}
+  ActiveTrip? get activeTrip => switch (this) {
+    TripInitial() || TripRequesting() || TripLoading() => null,
+    TripSearching(:final trip) => trip,
+    TripOffered(:final trip) => trip,
+    TripAccepted(:final trip) => trip,
+    WaitingForPickup(:final trip) => trip,
+    TripInProgress(:final trip) => trip,
+    TripCompleted(:final trip) => trip,
+    TripError(:final trip) => trip,
+  };
 
-/// Driver is en route to pickup location
-class DriverEnRouteToPickup extends TripManagementState {
-  const DriverEnRouteToPickup();
-}
-
-/// Driver has arrived at pickup location
-class WaitingForPickup extends TripManagementState {
-  const WaitingForPickup();
-}
-
-/// Passenger has been picked up and trip is in progress
-class TripInProgress extends TripManagementState {
-  const TripInProgress();
-}
-
-/// Driver is arriving at destination
-class DriverArrivingAtDestination extends TripManagementState {
-  const DriverArrivingAtDestination();
-}
-
-/// Driver has arrived at destination
-class ArrivedAtDestination extends TripManagementState {
-  const ArrivedAtDestination();
-}
-
-/// Trip has been completed
-class TripCompleted extends TripManagementState {
-  const TripCompleted();
-}
-
-/// Waiting for rider to rate the trip
-class RatingTrip extends TripManagementState {
-  const RatingTrip();
-}
-
-/// Trip has been cancelled
-class TripCancelled extends TripManagementState {
-  const TripCancelled();
-}
-
-/// Error state during trip management
-class TripError extends TripManagementState {
-  final String message;
-
-  const TripError({required this.message});
-
-  @override
-  List<Object?> get props => [message];
+  String? get activeRideId => switch (this) {
+    TripLoading(:final rideId) => rideId,
+    TripError(:final rideId, :final trip) => rideId ?? trip?.rideId,
+    _ => activeTrip?.rideId,
+  };
 }

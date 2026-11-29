@@ -19,7 +19,7 @@ class LocationTrackingToggle extends StatelessWidget {
       },
       child: BlocBuilder<RideManagementBloc, RideManagementState>(
         builder: (context, state) {
-          final isOnline = state is! Offline;
+          final isOnline = context.read<RideManagementBloc>().isOnline;
 
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8.0),

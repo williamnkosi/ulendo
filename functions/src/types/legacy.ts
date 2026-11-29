@@ -1,3 +1,5 @@
+// Existing wire types retained until functions and Flutter migrate together.
+// New commands must import the agreed contracts from ./index instead.
 import { Message } from "firebase-admin/messaging";
 
 /**

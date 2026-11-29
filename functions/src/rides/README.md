@@ -1,0 +1,54 @@
+# Happy-path ride backend
+
+File suffixes identify entry points: `_callable.ts` receives app commands,
+`_trigger.ts` handles Firebase events, and `_helper.ts` is internal code.
+Only exports in `src/index.ts` are deployed functions.
+
+## App contract
+
+- `requestRideFunction`: `{ pickup, dropoff }`, each containing numeric
+  `latitude`, `longitude`, and a nonempty `address`. Returns `{ rideId, status }`.
+- `acceptRideFunction`, `arriveAtPickupFunction`, `startRideFunction`, and
+  `completeRideFunction`: `{ rideId }`, returning `{ rideId, status }`.
+- All commands require authentication. Only the assigned driver can advance
+  an existing ride. The rider identity comes from authentication.
+
+Ride sequence: requested → offered → accepted → arrived → in_progress → completed.
+Driver sequence: available → offered → busy → available.
+
+RTDB stores `active_rides/{rideId}`, `riderState/{uid}/activeRideId`, and
+`drivers/{uid}`. Driver matching expects `status: "available"`, no active ride,
+and `location: { latitude, longitude, updatedAt }`. It selects the closest
+available driver, without a distance limit; if none exist, the ride remains
+requested. There is no automatic rematching in this milestone.
+
+Completion saves Firestore `rides/{rideId}` with numeric UTC millisecond times,
+then removes the live ride and both pointers and makes the driver available.
+Completion returns the completed status; clients must use the cleared pointer
+or Firestore history because the live completed record is removed.
+
+## Integration still required
+
+The Flutter apps and database rules have not migrated to this contract. Old
+`lat`/`lng`, `userId`, rider-keyed rides, and legacy status values are unsupported
+by these commands. Driver online/offline now have callable functions; location
+remains a direct app write. See ../drivers/README.md for the availability API.
+Rules must grant participant reads and restrict lifecycle/pointer writes to the
+backend. Do not deploy as an isolated upgrade to the existing apps.
+
+The former `findAvailableDriverFunction` and `onRideCompletedFunction` triggers
+are no longer exported; remove those deployed triggers during coordinated
+deployment so they cannot process the new schema. Matching and archiving now
+run directly inside request and completion. No deployed resources were changed
+by this source refactor.
+
+This milestone deliberately excludes retries, recovery, concurrent assignment
+guarantees, cancellation, expiry, and payments.
+
+## Verification
+
+From `functions/`, run `npm run build`, `npm run lint`, and
+`node --test test/ride-journey.test.js`. The journey test mocks database and
+messaging adapters; it covers the full sequence, closest-driver selection,
+zero coordinates, no-driver behavior, authentication, ownership, invalid input,
+and invalid transitions. It does not verify emulator rules or real services.

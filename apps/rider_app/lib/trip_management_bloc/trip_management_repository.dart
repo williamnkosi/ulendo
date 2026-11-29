@@ -1,144 +1,140 @@
 import 'package:equatable/equatable.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'package:ulendo_models/models/location.dart';
-import 'package:ulendo_models/models/ride_request.dart';
+import 'package:ulendo_models/models/ride_request_result.dart';
+import 'package:ulendo_models/models/rider_command.dart';
+import 'package:ulendo_models/models/active_trip.dart';
+import 'package:ulendo_models/models/ride_status.dart';
 
-/// Abstract repository for managing the complete trip lifecycle
+/// Supported rider commands for the happy-path milestone.
+/// Live trip tracking will use database streams, not additional callables.
+/// Cancellation and ratings are deferred; completion belongs to the driver.
 abstract class TripManagementRepository extends Equatable {
+  /// Emits the initial assignment and subsequent changes; null means no ride.
+  Stream<String?> watchActiveRideId();
+
+  /// Decodes the initial live record and subsequent status/location updates.
+  Stream<ActiveTrip?> watchTrip({required String rideId});
+
+  /// Completion must be confirmed by the backend's saved history record.
+  Future<ActiveTrip> getCompletedTrip({required String rideId});
+
   /// Request a new trip
-  Future<RideRequest> requestTrip({
+  Future<RideRequestResult> requestTrip({
     required Location pickup,
     required Location dropoff,
   });
-
-  /// Get current active trip
-  Future<RideRequest?> getActiveTrip();
-
-  /// Get trip status
-  Future<RideRequest> getTripStatus({required String tripId});
-
-  /// Cancel an active trip
-  Future<void> cancelTrip({required String tripId, String? reason});
-
-  /// Complete a trip
-  Future<void> completeTrip({required String tripId});
-
-  /// Rate a completed trip
-  Future<void> rateTrip({
-    required String tripId,
-    required double rating,
-    String? review,
-  });
-
-  /// Listen to trip status updates (for real-time tracking)
-  Stream<RideRequest> watchTrip({required String tripId});
 }
 
 /// Concrete implementation of TripManagementRepository
 class TripManagementRepositoryImpl extends TripManagementRepository {
   final FirebaseFunctions _functions;
+  final FirebaseDatabase? _database;
+  final FirebaseAuth? _auth;
+  final FirebaseFirestore? _firestore;
 
-  TripManagementRepositoryImpl({FirebaseFunctions? functions})
-    : _functions = functions ?? FirebaseFunctions.instance;
+  TripManagementRepositoryImpl({
+    FirebaseFunctions? functions,
+    FirebaseDatabase? database,
+    FirebaseAuth? auth,
+    FirebaseFirestore? firestore,
+  }) : _functions = functions ?? FirebaseFunctions.instance,
+       _database = database,
+       _auth = auth,
+       _firestore = firestore;
+
+  @override
+  Future<ActiveTrip> getCompletedTrip({required String rideId}) async {
+    if (!RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(rideId)) {
+      throw const FormatException('Invalid ride ID');
+    }
+    final uid = (_auth ?? FirebaseAuth.instance).currentUser?.uid;
+    if (uid == null) throw StateError('Sign in to view your completed ride');
+    final snapshot = await (_firestore ?? FirebaseFirestore.instance)
+        .collection('rides')
+        .doc(rideId)
+        .get(const GetOptions(source: Source.server));
+    final trip = ActiveTrip.fromWire(snapshot.data());
+    if (trip.rideId != rideId ||
+        trip.riderId != uid ||
+        trip.status != RideStatus.completed) {
+      throw const FormatException('Invalid completed ride');
+    }
+    return trip;
+  }
+
+  @override
+  Stream<String?> watchActiveRideId() async* {
+    final uid = (_auth ?? FirebaseAuth.instance).currentUser?.uid;
+    if (uid == null) throw StateError('Sign in to follow your ride');
+    yield* (_database ?? FirebaseDatabase.instance)
+        .ref('riderState/$uid/activeRideId')
+        .onValue
+        .map((event) {
+          final value = event.snapshot.value;
+          if (value == null) return null;
+          if (value is! String ||
+              !RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(value)) {
+            throw const FormatException('Invalid active ride ID');
+          }
+          return value;
+        })
+        .distinct();
+  }
 
   @override
   List<Object?> get props => [_functions];
 
   @override
-  Future<RideRequest> requestTrip({
+  Stream<ActiveTrip?> watchTrip({required String rideId}) async* {
+    if (!RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(rideId)) {
+      throw const FormatException('Invalid ride ID');
+    }
+    final uid = (_auth ?? FirebaseAuth.instance).currentUser?.uid;
+    if (uid == null) throw StateError('Sign in to follow your ride');
+    yield* (_database ?? FirebaseDatabase.instance)
+        .ref('active_rides/$rideId')
+        .onValue
+        .map((event) {
+          final data = event.snapshot.value;
+          if (data == null) return null;
+          final trip = ActiveTrip.fromWire(data);
+          if (trip.rideId != rideId || trip.riderId != uid) {
+            throw const FormatException('Ride does not match this assignment');
+          }
+          return trip;
+        })
+        .distinct();
+  }
+
+  @override
+  Future<RideRequestResult> requestTrip({
     required Location pickup,
     required Location dropoff,
   }) async {
     try {
-      final callable = _functions.httpsCallable('requestRideFunction');
+      final callable = _functions.httpsCallable(
+        RiderCommand.requestRide.functionName,
+      );
       final response = await callable.call({
-        'pickup': pickup.toJson(),
-        'dropoff': dropoff.toJson(),
+        'pickup': {
+          'latitude': pickup.lat,
+          'longitude': pickup.lng,
+          'address': pickup.address,
+        },
+        'dropoff': {
+          'latitude': dropoff.lat,
+          'longitude': dropoff.lng,
+          'address': dropoff.address,
+        },
       });
 
-      final data = response.data;
-      if (data is! Map || data['success'] != true) {
-        throw const FormatException('Invalid ride request response');
-      }
-
-      // The callable also returns rideId and message; RideRequest currently
-      // represents only the requested locations.
-      return RideRequest.fromJson({
-        'pickup': Map<String, dynamic>.from(data['pickup'] as Map),
-        'dropoff': Map<String, dynamic>.from(data['dropoff'] as Map),
-      });
+      return RideRequestResult.fromWire(response.data);
     } catch (e) {
       throw Exception('Failed to request trip: $e');
     }
-  }
-
-  @override
-  Future<RideRequest?> getActiveTrip() async {
-    try {
-      final callable = _functions.httpsCallable('getActiveTripFunction');
-      await callable.call();
-
-      // TODO: Parse response and return RideRequest or null
-      throw UnimplementedError('getActiveTrip not implemented');
-    } catch (e) {
-      throw Exception('Failed to get active trip: $e');
-    }
-  }
-
-  @override
-  Future<RideRequest> getTripStatus({required String tripId}) async {
-    try {
-      final callable = _functions.httpsCallable('getTripStatusFunction');
-      await callable.call({'tripId': tripId});
-
-      // TODO: Parse response and return RideRequest
-      throw UnimplementedError('getTripStatus not implemented');
-    } catch (e) {
-      throw Exception('Failed to get trip status: $e');
-    }
-  }
-
-  @override
-  Future<void> cancelTrip({required String tripId, String? reason}) async {
-    try {
-      final callable = _functions.httpsCallable('cancelTripFunction');
-      await callable.call({'tripId': tripId, 'reason': reason});
-    } catch (e) {
-      throw Exception('Failed to cancel trip: $e');
-    }
-  }
-
-  @override
-  Future<void> completeTrip({required String tripId}) async {
-    try {
-      final callable = _functions.httpsCallable('completeTripFunction');
-      await callable.call({'tripId': tripId});
-    } catch (e) {
-      throw Exception('Failed to complete trip: $e');
-    }
-  }
-
-  @override
-  Future<void> rateTrip({
-    required String tripId,
-    required double rating,
-    String? review,
-  }) async {
-    try {
-      final callable = _functions.httpsCallable('rateTripFunction');
-      await callable.call({
-        'tripId': tripId,
-        'rating': rating,
-        'review': review,
-      });
-    } catch (e) {
-      throw Exception('Failed to rate trip: $e');
-    }
-  }
-
-  @override
-  Stream<RideRequest> watchTrip({required String tripId}) {
-    // TODO: Implement real-time trip tracking stream
-    throw UnimplementedError('watchTrip not implemented');
   }
 }

@@ -56,6 +56,8 @@ dependencies:
   cupertino_icons: ^1.0.8
 
 dev_dependencies:
+  bloc_test: ^10.0.0
+  mocktail: ^1.0.4
   flutter_test:
     sdk: flutter
 

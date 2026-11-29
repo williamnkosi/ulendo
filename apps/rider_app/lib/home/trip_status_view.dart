@@ -1,0 +1,125 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../trip_management_bloc/trip_management_state.dart';
+import 'trip_map.dart';
+import '../trip_management_bloc/trip_management_bloc.dart';
+import '../trip_management_bloc/trip_management_event.dart';
+
+/// Displays only progress confirmed by the backend.
+class TripStatusView extends StatelessWidget {
+  const TripStatusView({required this.state, super.key});
+
+  final TripManagementState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final (title, message, waiting) = switch (state) {
+      TripInitial() => (
+        'Request a ride',
+        'Choose your pickup and destination.',
+        false,
+      ),
+      TripRequesting() => (
+        'Requesting your ride',
+        'Sending your request…',
+        true,
+      ),
+      TripLoading() => (
+        'Loading your ride',
+        'Getting the latest ride details…',
+        true,
+      ),
+      TripSearching() => (
+        'Finding a driver',
+        'Searching for an available driver…',
+        true,
+      ),
+      TripOffered() => (
+        'Finding a driver',
+        'Waiting for a driver to accept…',
+        true,
+      ),
+      TripAccepted() => (
+        'Driver on the way',
+        'Your driver is heading to your pickup.',
+        false,
+      ),
+      WaitingForPickup() => (
+        'Driver has arrived',
+        'Meet your driver at the pickup location.',
+        false,
+      ),
+      TripInProgress() => (
+        'Ride in progress',
+        'You’re on your way to your destination.',
+        false,
+      ),
+      TripCompleted() => (
+        'Ride completed',
+        'You have arrived at your destination.',
+        false,
+      ),
+      TripError(:final message) => (
+        'Unable to update your ride',
+        message,
+        false,
+      ),
+    };
+    final trip = state.activeTrip;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (waiting)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 24),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          Text(title, style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 12),
+          Text(message),
+          if (trip != null) ...[
+            const SizedBox(height: 24),
+            SizedBox(
+              height: 280,
+              child: TripMap(key: ValueKey(trip.rideId), trip: trip),
+            ),
+            if (trip.driverId != null && trip.driverLocation == null)
+              const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: Text('Waiting for your driver’s location…'),
+              ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.trip_origin),
+              title: const Text('Pickup'),
+              subtitle: Text(trip.pickup.address),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.location_on),
+              title: const Text('Destination'),
+              subtitle: Text(trip.dropoff.address),
+            ),
+          ],
+          if (state is TripCompleted)
+            Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: ElevatedButton(
+                onPressed: () {
+                  context.read<TripManagementBloc>().add(
+                    const DismissTripCompletionEvent(),
+                  );
+                  Navigator.of(context).popUntil((route) => route.isFirst);
+                },
+                child: const Text('Back to Home'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

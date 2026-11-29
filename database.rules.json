@@ -1,15 +1,25 @@
 {
   /* Visit https://firebase.google.com/docs/database/security to learn more about security rules. */
   "rules": {
+    "riderState": {
+      "$riderId": {
+        ".read": "auth != null && auth.uid === $riderId",
+        ".write": false
+      }
+    },
     "active_rides": {
       "$rideId": {
-        // Allow authenticated drivers to update rides
-        ".read": "auth != null",
-        ".write": "auth != null",
-        ".validate": "newData.hasChildren(['rideId', 'userId', 'status', 'pickup', 'dropoff'])"
+        ".read": "auth != null && (data.child('riderId').val() === auth.uid || data.child('driverId').val() === auth.uid)",
+        ".write": false,
+        ".validate": "newData.hasChildren(['rideId', 'riderId', 'status', 'pickup', 'dropoff'])",
+        "driverLocation": {
+          ".write": "auth != null && data.parent().child('driverId').val() === auth.uid && root.child('drivers').child(auth.uid).child('activeRideId').val() === $rideId && (data.parent().child('status').val() === 'offered' || data.parent().child('status').val() === 'accepted' || data.parent().child('status').val() === 'arrived' || data.parent().child('status').val() === 'in_progress')",
+          ".validate": "newData.hasChildren(['latitude', 'longitude', 'updatedAt']) && newData.child('latitude').isNumber() && newData.child('latitude').val() >= -90 && newData.child('latitude').val() <= 90 && newData.child('longitude').isNumber() && newData.child('longitude').val() >= -180 && newData.child('longitude').val() <= 180 && newData.child('updatedAt').isNumber()"
+        }
       }
     },
     "drivers": {
+      ".indexOn": ["status"],
       "$driverId": {
         // Allow drivers to read/write their own data
         ".read": "auth != null && auth.uid === $driverId",
@@ -18,7 +28,7 @@
           // Allow drivers to continuously update their location
           ".read": "auth != null",
           ".write": "auth != null && auth.uid === $driverId",
-          ".validate": "newData.hasChildren(['driverId', 'latitude', 'longitude'])"
+          ".validate": "newData.hasChildren(['latitude', 'longitude', 'updatedAt']) && newData.child('latitude').isNumber() && newData.child('latitude').val() >= -90 && newData.child('latitude').val() <= 90 && newData.child('longitude').isNumber() && newData.child('longitude').val() >= -180 && newData.child('longitude').val() <= 180 && newData.child('updatedAt').isNumber()"
         }
       }
     }

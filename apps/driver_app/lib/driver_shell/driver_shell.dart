@@ -89,7 +89,6 @@ class _DriverShellState extends State<DriverShell> {
             _logger.d('Creating RideManagementBloc');
             return RideManagementBloc(
               locationService: LocationService(),
-              notificationHubBloc: _notificationHubBloc,
               polylineService: PolylineService(),
               rideManagementService: RideManagementService(),
             );
@@ -98,7 +97,10 @@ class _DriverShellState extends State<DriverShell> {
       ],
       child: BlocListener<RideManagementBloc, RideManagementState>(
         listenWhen: (previous, current) {
-          final isTransitionToOffered = current is RideOffered;
+          final isTransitionToOffered =
+              current is RideOffered &&
+              (previous is! RideOffered ||
+                  previous.notification.rideId != current.notification.rideId);
           _logger.d(
             'BlocListener: previous=$previous, current=$current, isTransitionToOffered=$isTransitionToOffered',
           );

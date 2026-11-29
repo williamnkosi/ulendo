@@ -1,14 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:driver_app/services/location_service.dart';
 import 'package:driver_app/services/polyline_service.dart';
 import 'package:driver_app/services/ride_management_service.dart';
-import 'package:driver_app/notifications/bloc/notification_hub_bloc.dart';
 import 'package:ulendo_models/models/location_data.dart';
 import 'package:ulendo_models/models/location.dart';
 import 'package:ulendo_models/models/ride_request.dart';
 import 'package:ulendo_models/models/ride_notification_message.dart';
+import 'package:ulendo_models/models/ride_status.dart';
+import 'package:ulendo_models/models/driver_status.dart';
 import 'package:logger/logger.dart';
 
 part 'ride_management_event.dart';
@@ -19,7 +22,6 @@ part 'ride_management_state.dart';
 class RideManagementBloc
     extends Bloc<RideManagementEvent, RideManagementState> {
   final LocationService _locationService;
-  final NotificationHubBloc _notificationHubBloc;
   final PolylineService _polylineService;
   final RideManagementService _rideManagementService;
 
@@ -38,14 +40,19 @@ class RideManagementBloc
   String? _currentRideId;
   LocationData? _currentLocation;
   RideNotificationMessage? _currentNotification;
+  StreamSubscription<LocationData>? _locationSubscription;
+  StreamSubscription<RideNotificationMessage>? _assignmentSubscription;
+  DriverStatus _availability = DriverStatus.offline;
+  bool _availabilityChanging = false;
+
+  /// Last availability acknowledged by the backend, independent of UI errors.
+  bool get isOnline => _availability != DriverStatus.offline;
 
   RideManagementBloc({
     required LocationService locationService,
-    required NotificationHubBloc notificationHubBloc,
     required PolylineService polylineService,
     required RideManagementService rideManagementService,
   }) : _locationService = locationService,
-       _notificationHubBloc = notificationHubBloc,
        _polylineService = polylineService,
        _rideManagementService = rideManagementService,
        super(const Offline()) {
@@ -60,45 +67,47 @@ class RideManagementBloc
     on<UpdateLocationEvent>(_onUpdateLocation);
     on<UpdateEstimatedTimeEvent>(_onUpdateEstimatedTime);
 
-    // Listen to notification hub for ride offers
-    _listenToNotifications();
+    _listenToAssignments();
   }
 
   /// Getter to access the polyline service
   PolylineService get polylineService => _polylineService;
 
-  /// Listen to notifications from NotificationHubBloc
-  void _listenToNotifications() {
-    _notificationHubBloc.stream.listen((state) {
-      if (state is NotificationReceivedState) {
-        _logger.d('Received notification in RideManagementBloc');
+  /// Database assignment is the source of ride offers.
+  void _listenToAssignments() {
+    _assignmentSubscription = _rideManagementService.watchRideOffers().listen(
+      (offer) {
+        if (!isClosed) add(RideOfferReceivedEvent(notification: offer));
+      },
+      onError: (Object error, StackTrace stack) {
+        _logger.e(
+          'Unable to follow driver assignment',
+          error: error,
+          stackTrace: stack,
+        );
+        if (!isClosed) addError(error, stack);
+      },
+    );
+  }
 
-        try {
-          // Parse notification data using freezed model
-          final rideNotification = RideNotificationMessage.fromJson(
-            state.message.data.cast<String, dynamic>(),
-          );
+  Future<void> _startLocationTracking() async {
+    const interval = Duration(seconds: 10);
+    await _locationService.startLocationStreaming(updateInterval: interval);
+    _currentLocation = _locationService.currentLocation;
+    if (_currentLocation == null) {
+      throw LocationServiceException('No initial location available');
+    }
 
-          _logger.i(
-            'Processing ride offer from notification: ${rideNotification.rideId}',
-          );
-
-          // Log ride details
-          _logger.i('Ride notification details:');
-          _logger.i('  Ride ID: ${rideNotification.rideId}');
-          _logger.i('  Driver ID: ${rideNotification.driverId}');
-          _logger.i('  Pickup: ${rideNotification.pickupAddress}');
-          _logger.i('  Dropoff: ${rideNotification.dropoffAddress}');
-          _logger.i('  Distance: ${rideNotification.distanceToPickup}km');
-          _logger.i('  Status: ${rideNotification.status}');
-
-          // Dispatch event to handle ride offer
-          add(RideOfferReceivedEvent(notification: rideNotification));
-        } catch (e) {
-          _logger.e('Error processing ride offer from notification', error: e);
-        }
-      }
-    });
+    await _locationSubscription?.cancel();
+    _locationSubscription = _locationService.listenToLocationUpdates().listen(
+      (locationData) {
+        _currentLocation = locationData;
+        if (!isClosed) add(UpdateLocationEvent(locationData));
+      },
+      onError: (error) {
+        _logger.e('Location stream error', error: error);
+      },
+    );
   }
 
   /// Handle going online
@@ -106,28 +115,31 @@ class RideManagementBloc
     GoOnlineEvent event,
     Emitter<RideManagementState> emit,
   ) async {
+    if (_availabilityChanging || _currentRideId != null) return;
+    _availabilityChanging = true;
+    var startedTracking = false;
     try {
-      // Start location tracking
-      const interval = Duration(seconds: 10);
-      await _locationService.startLocationStreaming(updateInterval: interval);
-
-      // Listen to location updates and emit Online state with each update
-      _locationService.listenToLocationUpdates().listen(
-        (locationData) {
-          _currentLocation = locationData;
-          add(UpdateLocationEvent(locationData));
-        },
-        onError: (error) {
-          emit(
-            RideManagementError('Location stream error: ${error.toString()}'),
-          );
-        },
-      );
+      // Publish the first location before the backend marks us available.
+      await _startLocationTracking();
+      startedTracking = true;
+      await _rideManagementService.goOnline();
+      _availability = DriverStatus.available;
 
       // Emit initial Online state
-      emit(Online(currentLocation: _currentLocation));
+      if (_currentRideId == null) {
+        emit(Online(currentLocation: _currentLocation));
+      }
     } catch (e) {
+      if (startedTracking && !isOnline) {
+        try {
+          await _locationService.stopLocationStreaming();
+        } catch (cleanupError) {
+          _logger.e('Unable to stop location tracking', error: cleanupError);
+        }
+      }
       emit(RideManagementError('Failed to go online: ${e.toString()}'));
+    } finally {
+      _availabilityChanging = false;
     }
   }
 
@@ -136,8 +148,14 @@ class RideManagementBloc
     GoOfflineEvent event,
     Emitter<RideManagementState> emit,
   ) async {
+    if (_availabilityChanging) return;
+    _availabilityChanging = true;
     try {
-      // Stop location tracking
+      // Rejection must leave tracking and the current ride untouched.
+      await _rideManagementService.goOffline();
+      _availability = DriverStatus.offline;
+      await _locationSubscription?.cancel();
+      _locationSubscription = null;
       await _locationService.stopLocationStreaming();
 
       // Clear ride data
@@ -147,6 +165,8 @@ class RideManagementBloc
       emit(const Offline());
     } catch (e) {
       emit(RideManagementError('Failed to go offline: ${e.toString()}'));
+    } finally {
+      _availabilityChanging = false;
     }
   }
 
@@ -156,9 +176,6 @@ class RideManagementBloc
     Emitter<RideManagementState> emit,
   ) async {
     try {
-      _currentRideId = event.notification.rideId;
-      _currentNotification = event.notification;
-
       _logger.i(
         'Received ride offer: ${event.notification.rideId} from rider: ${event.notification.driverId}',
       );
@@ -176,13 +193,7 @@ class RideManagementBloc
 
       final rideData = await _rideManagementService.getRideDetails(rideId);
 
-      if (rideData == null) {
-        _logger.e('Ride data not found in database for rideId: $rideId');
-        emit(
-          RideManagementError(
-            'Ride data not found in database for rideId: $rideId',
-          ),
-        );
+      if (rideData == null || emit.isDone) {
         return;
       }
 
@@ -205,24 +216,24 @@ class RideManagementBloc
         return;
       }
 
-      // Extract location arrays [lat, lng]
-      final pickupLocation = pickupData['location'] as List<dynamic>;
-      final dropoffLocation = dropoffData['location'] as List<dynamic>;
-
-      _logger.d('Pickup location array: $pickupLocation');
-      _logger.d('Dropoff location array: $dropoffLocation');
-
-      final pickupLat = (pickupLocation[0] as num).toDouble();
-      final pickupLng = (pickupLocation[1] as num).toDouble();
+      final pickupLat = (pickupData['latitude'] as num).toDouble();
+      final pickupLng = (pickupData['longitude'] as num).toDouble();
       final pickupAddress = (pickupData['address'] as String?) ?? '';
 
-      final dropoffLat = (dropoffLocation[0] as num).toDouble();
-      final dropoffLng = (dropoffLocation[1] as num).toDouble();
+      final dropoffLat = (dropoffData['latitude'] as num).toDouble();
+      final dropoffLng = (dropoffData['longitude'] as num).toDouble();
       final dropoffAddress = (dropoffData['address'] as String?) ?? '';
 
       _logger.i(
         'Extracted coordinates - Pickup: ($pickupLat, $pickupLng, "$pickupAddress"), Dropoff: ($dropoffLat, $dropoffLng, "$dropoffAddress")',
       );
+
+      // A pending offer may be restored before the driver toggles online.
+      if (!_locationService.isStreaming()) await _startLocationTracking();
+      if (emit.isDone) return;
+      _currentRideId = rideId;
+      _currentNotification = event.notification;
+      _availability = DriverStatus.offered;
 
       // Create RideRequest with database coordinates
       _currentRide = RideRequest(
@@ -298,13 +309,23 @@ class RideManagementBloc
                 pickupLng: _currentRide!.pickup.lng,
                 dropoffLat: _currentRide!.dropoff.lat,
                 dropoffLng: _currentRide!.dropoff.lng,
-                status: 'driver_accepted',
+                status: RideStatus.accepted.wireValue,
               ),
           currentLocation:
               _currentLocation ??
               const LocationData(driverId: '', latitude: 0, longitude: 0),
         ),
       );
+
+      // Update backend to record ride acceptance
+      try {
+        await _rideManagementService.acceptRide(_currentRideId!);
+        _logger.i('Backend accepted ride $_currentRideId');
+      } catch (e) {
+        _logger.e('Failed to update backend with ride acceptance: $e');
+        emit(RideManagementError('Failed to update backend: ${e.toString()}'));
+        return;
+      }
 
       // Fetch polylines from DRIVER'S CURRENT LOCATION to PICKUP
       Set<Polyline>? polylines;
@@ -386,6 +407,8 @@ class RideManagementBloc
         return;
       }
 
+      await _rideManagementService.arriveAtPickup(_currentRideId!);
+
       emit(
         Waiting(
           rideRequest: _currentRide!,
@@ -440,6 +463,8 @@ class RideManagementBloc
           '⚠️ Current location is null, cannot calculate polylines to destination',
         );
       }
+
+      await _rideManagementService.startRide(_currentRideId!);
 
       emit(
         EnRouteToDestination(
@@ -613,6 +638,8 @@ class RideManagementBloc
 
   @override
   Future<void> close() async {
+    await _locationSubscription?.cancel();
+    await _assignmentSubscription?.cancel();
     await _locationService.dispose();
     return super.close();
   }

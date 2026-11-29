@@ -3,6 +3,9 @@
         android:label="rider_app"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+    <meta-data
+        android:name="com.google.android.geo.API_KEY"
+        android:value="${MAPS_API_KEY}" />
     <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -43,6 +46,7 @@
     </intent>
   </queries>
   <!-- Permissions for ride-sharing app -->
+  <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
   <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

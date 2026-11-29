@@ -8,15 +8,28 @@ import 'package:logging/logging.dart';
 import '../trip_management_bloc/index.dart';
 import 'ride_location_repository.dart';
 import 'ride_locations_cubit.dart';
+import 'trip_status_view.dart';
 
 class RideRequestPage extends StatelessWidget {
   const RideRequestPage({super.key});
 
   @override
-  Widget build(BuildContext context) => BlocProvider(
-    create: (_) => RideLocationsCubit(repository: RideLocationRepository()),
-    child: const _RideRequestForm(),
-  );
+  Widget build(BuildContext context) =>
+      BlocBuilder<TripManagementBloc, TripManagementState>(
+        builder: (context, state) {
+          if (state is TripRequesting || state.activeRideId != null) {
+            return Scaffold(
+              appBar: AppBar(title: const Text('Your Ride')),
+              body: TripStatusView(state: state),
+            );
+          }
+          return BlocProvider(
+            create: (_) =>
+                RideLocationsCubit(repository: RideLocationRepository()),
+            child: const _RideRequestForm(),
+          );
+        },
+      );
 }
 
 class _RideRequestForm extends StatefulWidget {
@@ -177,7 +190,18 @@ class _RideRequestPageState extends State<_RideRequestForm> {
                 },
                 child: BlocBuilder<TripManagementBloc, TripManagementState>(
                   builder: (context, state) {
-                    final isLoading = state is TripSearching;
+                    final isLoading = switch (state) {
+                      TripRequesting() ||
+                      TripLoading() ||
+                      TripSearching() ||
+                      TripOffered() => true,
+                      TripInitial() ||
+                      TripAccepted() ||
+                      WaitingForPickup() ||
+                      TripInProgress() ||
+                      TripCompleted() ||
+                      TripError() => false,
+                    };
 
                     return BlocBuilder<RideLocationsCubit, RideLocationsState>(
                       builder: (context, locations) {
@@ -204,7 +228,10 @@ class _RideRequestPageState extends State<_RideRequestForm> {
                                 ),
                               ),
                             ElevatedButton(
-                              onPressed: isLoading || request == null
+                              onPressed:
+                                  isLoading ||
+                                      state.activeRideId != null ||
+                                      request == null
                                   ? null
                                   : () {
                                       final currentRequest = _locations.request;

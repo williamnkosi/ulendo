@@ -1,79 +1,27 @@
-import 'package:equatable/equatable.dart';
+import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:ulendo_models/models/location.dart';
+import 'package:ulendo_models/models/active_trip.dart';
 
-/// Base class for all TripManagement events
-abstract class TripManagementEvent extends Equatable {
-  const TripManagementEvent();
+part 'trip_management_event.freezed.dart';
 
-  @override
-  List<Object?> get props => [];
-}
-
-/// Request a new trip (ride)
-class RequestTripEvent extends TripManagementEvent {
-  final Location pickup;
-  final Location dropoff;
-
-  const RequestTripEvent({
-    required this.pickup,
-    required this.dropoff,
-  });
-
-  @override
-  List<Object?> get props => [pickup, dropoff];
-}
-
-/// A driver has accepted the trip
-class TripAcceptedEvent extends TripManagementEvent {
-  const TripAcceptedEvent();
-}
-
-/// Driver is arriving at pickup location
-class DriverArrivingAtPickupEvent extends TripManagementEvent {
-  const DriverArrivingAtPickupEvent();
-}
-
-/// Driver has arrived at pickup location
-class DriverArrivedAtPickupEvent extends TripManagementEvent {
-  const DriverArrivedAtPickupEvent();
-}
-
-/// Passenger has been picked up
-class PassengerPickedUpEvent extends TripManagementEvent {
-  const PassengerPickedUpEvent();
-}
-
-/// Driver is arriving at destination
-class DriverArrivingAtDestinationEvent extends TripManagementEvent {
-  const DriverArrivingAtDestinationEvent();
-}
-
-/// Driver has arrived at destination
-class DriverArrivedAtDestinationEvent extends TripManagementEvent {
-  const DriverArrivedAtDestinationEvent();
-}
-
-/// Complete the trip
-class CompleteTripEvent extends TripManagementEvent {
-  const CompleteTripEvent();
-}
-
-/// Cancel the trip
-class CancelTripEvent extends TripManagementEvent {
-  const CancelTripEvent();
-}
-
-/// Update driver location in real-time
-class UpdateDriverLocationEvent extends TripManagementEvent {
-  const UpdateDriverLocationEvent();
-}
-
-/// Update estimated arrival time
-class UpdateEstimatedTimeEvent extends TripManagementEvent {
-  const UpdateEstimatedTimeEvent();
-}
-
-/// Rate the trip and driver
-class RateTripEvent extends TripManagementEvent {
-  const RateTripEvent();
+@freezed
+sealed class TripManagementEvent with _$TripManagementEvent {
+  const factory TripManagementEvent.dismissCompletion() =
+      DismissTripCompletionEvent;
+  const factory TripManagementEvent.request({
+    required Location pickup,
+    required Location dropoff,
+  }) = RequestTripEvent;
+  const factory TripManagementEvent.activeRideIdChanged(String? rideId) =
+      ActiveRideIdChangedEvent;
+  const factory TripManagementEvent.assignmentWatchFailed(String message) =
+      AssignmentWatchFailedEvent;
+  const factory TripManagementEvent.tripSnapshot(
+    String rideId,
+    ActiveTrip? trip,
+  ) = TripSnapshotEvent;
+  const factory TripManagementEvent.tripWatchFailed(
+    String rideId,
+    String message,
+  ) = TripWatchFailedEvent;
 }
