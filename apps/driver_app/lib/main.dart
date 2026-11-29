@@ -4,11 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:logging/logging.dart';
+
 import 'dart:async';
+
 import 'package:ulendo_core/ulendo_core.dart';
 import 'package:ulendo_ui/ulendo_ui.dart';
 
 import 'app_router.dart';
+import 'services/driver_auth_repository.dart';
+import 'services/ride_management_service.dart';
+
+import 'package:ulendo_core/messaging/fcm_service.dart';
+
 import 'firebase_options.dart';
 
 /// Handle notifications when app is in background or terminated
@@ -22,20 +29,20 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 void _setupLogging() {
   // Enable hierarchical logging
   hierarchicalLoggingEnabled = true;
-  
+
   // Set root logger level
   Logger.root.level = Level.ALL;
-  
+
   // Configure console output with full details
   Logger.root.onRecord.listen((record) {
     final timestamp = record.time;
     final level = record.level.name;
     final loggerName = record.loggerName;
     final message = record.message;
-    
+
     // Print main log message
     print('[$timestamp] [$level] [$loggerName] $message');
-    
+
     // Print error and stack trace if present
     if (record.error != null) {
       print('ERROR: ${record.error}');
@@ -51,7 +58,7 @@ Future<void> main() async {
 
   // Setup logging BEFORE anything else
   _setupLogging();
-  
+
   // Capture Flutter framework errors
   FlutterError.onError = (FlutterErrorDetails details) {
     print('=== FLUTTER ERROR ===');
@@ -65,10 +72,14 @@ Future<void> main() async {
       // Load environment variables from .env file
       await dotenv.load();
 
-      await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
 
       // Setup background message handler before running the app
-      FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+      FirebaseMessaging.onBackgroundMessage(
+        _firebaseMessagingBackgroundHandler,
+      );
 
       runApp(const MyApp());
     },
@@ -89,6 +100,8 @@ class MyApp extends StatefulWidget {
 
 class _MyAppState extends State<MyApp> {
   late final DriverAppRouter _appRouter;
+  final _commands = RideManagementService();
+  final _notifications = FCMService();
 
   @override
   void initState() {
@@ -104,17 +117,26 @@ class _MyAppState extends State<MyApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MultiBlocProvider(
+    return MultiRepositoryProvider(
       providers: [
-        BlocProvider<AuthBloc>(
-          create: (_) =>
-              AuthBloc(authRepository: AuthRepository())
-                ..add(const AuthStarted()),
-        ),
+        RepositoryProvider<RideManagementService>.value(value: _commands),
+        RepositoryProvider<FCMService>.value(value: _notifications),
       ],
-      child: MaterialApp.router(
-        theme: buildAppTheme(),
-        routerConfig: _appRouter.router,
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider<AuthBloc>(
+            create: (_) => AuthBloc(
+              authRepository: DriverAuthRepository(
+                commands: _commands,
+                notifications: _notifications,
+              ),
+            )..add(const AuthStarted()),
+          ),
+        ],
+        child: MaterialApp.router(
+          theme: buildAppTheme(),
+          routerConfig: _appRouter.router,
+        ),
       ),
     );
   }

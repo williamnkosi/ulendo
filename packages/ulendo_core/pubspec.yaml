@@ -19,6 +19,7 @@ dependencies:
   bloc: ^9.2.1
   dio: ^5.11.1
   firebase_messaging: ^16.7.0
+  firebase_database: ^12.5.0
   ulendo_models:
     path: ../ulendo_models
 

@@ -47,7 +47,9 @@ class _DriverShellState extends State<DriverShell> {
     // Create the bloc ONCE in initState, not in build()
     final userId = FirebaseAuth.instance.currentUser?.uid;
     _logger.d('Creating NotificationHubBloc with userId: $userId');
-    _notificationHubBloc = NotificationHubBloc(fcmService: FCMService());
+    _notificationHubBloc = NotificationHubBloc(
+      fcmService: context.read<FCMService>(),
+    );
     _logger.d('Adding InitializeNotificationHubEvent');
     _notificationHubBloc.add(
       InitializeNotificationHubEvent(driverId: userId ?? ''),
@@ -91,7 +93,7 @@ class _DriverShellState extends State<DriverShell> {
             return RideManagementBloc(
               locationService: LocationService(),
               polylineService: PolylineService(),
-              rideManagementService: RideManagementService(),
+              rideManagementService: context.read<RideManagementService>(),
             );
           },
         ),
