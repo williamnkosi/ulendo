@@ -45,22 +45,27 @@ class _LiveLocationMapState extends State<LiveLocationMap> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocListener<RideManagementBloc, RideManagementState>(
+    return BlocConsumer<RideManagementBloc, RideManagementState>(
       listener: (context, state) {
         _logger.d('State changed: ${state.runtimeType}');
         _updateMapForState(state);
       },
-      child: Scaffold(
-        body: _currentCameraPosition == null
+      builder: (context, state) => Scaffold(
+        body: state is RideManagementError
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(state.message, textAlign: TextAlign.center),
+                ),
+              )
+            : _currentCameraPosition == null
             ? Center(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     const CircularProgressIndicator(),
                     const SizedBox(height: 16),
-                    Text(
-                      'Waiting for location...\nCurrent position: $_currentCameraPosition',
-                    ),
+                    const Text('Waiting for location...'),
                   ],
                 ),
               )
