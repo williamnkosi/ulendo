@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:driver_app/notifications/bloc/notification_hub_bloc.dart';
 import 'package:driver_app/rides/bloc/ride_management_bloc.dart';
 import 'package:driver_app/services/location_service.dart';
 import 'package:driver_app/services/polyline_service.dart';
@@ -13,23 +12,21 @@ import 'package:ulendo_models/models/location_data.dart';
 
 class MockLocationService extends Mock implements LocationService {}
 
-class MockNotifications extends Mock implements NotificationHubBloc {}
-
 class MockPolylines extends Mock implements PolylineService {}
 
 class MockRides extends Mock implements RideManagementService {}
 
 void main() {
   late MockLocationService location;
-  late MockNotifications notifications;
   late MockPolylines polylines;
   late MockRides rides;
 
   setUp(() {
     location = MockLocationService();
-    notifications = MockNotifications();
     polylines = MockPolylines();
     rides = MockRides();
+    when(() => rides.watchRideOffers()).thenAnswer((_) => const Stream.empty());
+    when(() => location.isStreaming()).thenReturn(true);
     when(() => location.dispose()).thenAnswer((_) async {});
     when(() => location.currentLocation).thenReturn(
       const LocationData(driverId: 'driver-123', latitude: 1, longitude: 2),
@@ -44,7 +41,6 @@ void main() {
         .thenAnswer((_) => const Stream.empty());
     when(() => rides.goOnline()).thenAnswer((_) async {});
     when(() => rides.goOffline()).thenAnswer((_) async {});
-    when(() => notifications.stream).thenAnswer((_) => const Stream.empty());
     when(() => rides.getRideDetails('ride-123')).thenAnswer(
       (_) async => {
         'rideId': 'ride-123',
@@ -68,7 +64,6 @@ void main() {
 
   RideManagementBloc buildBloc() => RideManagementBloc(
     locationService: location,
-    notificationHubBloc: notifications,
     polylineService: polylines,
     rideManagementService: rides,
   );
@@ -96,6 +91,30 @@ void main() {
     expect(bloc.state, isA<Offline>());
     await bloc.close();
   });
+
+  test(
+    'assignment stream shows an existing offer and starts its GPS tracking',
+    () async {
+      final assignments = StreamController<RideNotificationMessage>();
+      when(() => rides.watchRideOffers()).thenAnswer((_) => assignments.stream);
+      when(() => location.isStreaming()).thenReturn(false);
+      final bloc = buildBloc();
+      final offered = bloc.stream.firstWhere((s) => s is RideOffered);
+      assignments.add(const RideNotificationMessage(rideId: 'ride-123'));
+      final state = await offered as RideOffered;
+      expect(state.notification.rideId, 'ride-123');
+      expect(state.currentLocation.latitude, 1);
+      expect(bloc.isOnline, isTrue);
+      verify(
+        () => location.startLocationStreaming(
+          updateInterval: const Duration(seconds: 10),
+        ),
+      ).called(1);
+      await bloc.close();
+      expect(assignments.hasListener, isFalse);
+      await assignments.close();
+    },
+  );
 
   blocTest<RideManagementBloc, RideManagementState>(
     'publishes location before going online and goes offline before stopping',
