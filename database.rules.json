@@ -10,6 +10,7 @@
       }
     },
     "drivers": {
+      ".indexOn": ["status"],
       "$driverId": {
         // Allow drivers to read/write their own data
         ".read": "auth != null && auth.uid === $driverId",
