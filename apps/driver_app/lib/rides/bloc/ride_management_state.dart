@@ -61,6 +61,7 @@ sealed class RideManagementState with _$RideManagementState {
     LocationData? currentLocation,
     required String rideId,
   }) = RideCompleted;
+  const factory RideManagementState.ended(RideStatus status) = RideEnded;
   const factory RideManagementState.error(String message) = RideManagementError;
 }
 

@@ -105,6 +105,23 @@ class RideManagementService {
         .distinct();
   }
 
+  Future<ActiveTrip?> getEndedTrip(String rideId) async {
+    if (!_validId(rideId)) throw const FormatException('Invalid ride ID');
+    final uid = _uid;
+    final snapshot = await (_database ?? FirebaseDatabase.instance)
+        .ref('active_rides/$rideId')
+        .get();
+    if (!snapshot.exists) return null;
+    final trip = ActiveTrip.fromWire(snapshot.value);
+    if (trip.rideId != rideId ||
+        trip.driverId != uid ||
+        (trip.status != RideStatus.cancelled &&
+            trip.status != RideStatus.expired)) {
+      throw const FormatException('Invalid ended driver trip');
+    }
+    return trip;
+  }
+
   Future<ActiveTrip?> getCompletedTrip(String rideId) async {
     if (!_validId(rideId)) throw const FormatException('Invalid ride ID');
     final uid = _uid;

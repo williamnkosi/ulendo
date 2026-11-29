@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:ulendo_models/models/ride_status.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:driver_app/home/widgets/live_location_map.dart';
 import 'package:driver_app/home/widgets/generic_route_map.dart';
@@ -91,6 +92,29 @@ class _DriverHomePageState extends State<DriverHomePage> {
                                   ),
                                 ],
                               ),
+                            ),
+                          );
+                        }
+                        if (rideState is RideEnded) {
+                          final bloc = context.read<RideManagementBloc>();
+                          return Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  rideState.status == RideStatus.cancelled
+                                      ? 'The rider cancelled this ride.'
+                                      : 'This ride offer expired.',
+                                ),
+                                const SizedBox(height: 16),
+                                ElevatedButton(
+                                  onPressed: bloc.canChangeAvailability
+                                      ? () =>
+                                            bloc.add(const DismissEndedEvent())
+                                      : null,
+                                  child: const Text('Continue'),
+                                ),
+                              ],
                             ),
                           );
                         }

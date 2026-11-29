@@ -116,6 +116,9 @@ class DriverSessionRepository {
     return output.stream;
   }
 
+  Future<ActiveTrip?> getEndedTrip(String rideId) =>
+      service.getEndedTrip(rideId);
+
   Future<ActiveTrip?> getCompletedTrip(String rideId) =>
       service.getCompletedTrip(rideId);
 }

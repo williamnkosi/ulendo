@@ -55,6 +55,12 @@ class RideManagementBloc
         _render(emit);
       }
     });
+    on<DismissEndedEvent>((event, emit) {
+      if (_synchronized && _session?.rideId == null) {
+        _ended = null;
+        _render(emit);
+      }
+    });
     on<UpdateLocationEvent>((event, emit) {
       _currentLocation = event.currentLocation;
       if (_synchronized) _render(emit);
@@ -110,6 +116,7 @@ class RideManagementBloc
   DriverSession? _session;
   ActiveTrip? _lastTrip;
   ActiveTrip? _completed;
+  RideStatus? _ended;
   LocationData? _currentLocation;
   Set<Polyline> _route = {};
   (String, RideStatus)? _routeKey;
@@ -214,6 +221,7 @@ class RideManagementBloc
         event.session.rideId != previous?.rideId) {
       _lastTrip = null;
       _completed = null;
+      _ended = null;
     }
     _session = event.session;
     if (event.session.rideId != null ||
@@ -236,6 +244,7 @@ class RideManagementBloc
       return;
     }
     if (event.session.rideId == null) {
+      if (previous != null) _synchronized = false;
       if (event.session.availability == DriverStatus.offline) _completed = null;
       _route = {};
       _routeKey = null;
@@ -260,6 +269,27 @@ class RideManagementBloc
           return;
         }
       } else {
+        if (previous != null) {
+          emit(const Synchronizing());
+          try {
+            final ended =
+                previous.status == RideStatus.cancelled ||
+                    previous.status == RideStatus.expired
+                ? previous
+                : await _repository.getEndedTrip(previous.rideId);
+            if (event.revision != _revision || emit.isDone) return;
+            _ended = ended?.status;
+          } catch (_) {
+            if (event.revision == _revision && !emit.isDone) {
+              emit(
+                const SyncFailure(
+                  'Unable to load the ride outcome. Retry synchronization.',
+                ),
+              );
+            }
+            return;
+          }
+        }
         _lastTrip = null;
       }
     }
@@ -328,6 +358,10 @@ class RideManagementBloc
             currentLocation: _currentLocation,
           ),
         );
+        return;
+      }
+      if (_ended case final status?) {
+        emit(RideEnded(status));
         return;
       }
       if (_completed case final completed?) {
@@ -404,6 +438,9 @@ class RideManagementBloc
             currentLocation: _currentLocation,
           ),
         );
+      case RideStatus.cancelled:
+      case RideStatus.expired:
+        emit(RideEnded(trip.status));
       case RideStatus.requested:
         emit(const SyncFailure('Unexpected assignment. Retry to synchronize.'));
     }

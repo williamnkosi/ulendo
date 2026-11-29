@@ -88,6 +88,7 @@ void main() {
     repository = MockRepository();
     sessions = StreamController<DriverSession>.broadcast();
     when(() => repository.watchSession()).thenAnswer((_) => sessions.stream);
+    when(() => repository.getEndedTrip(any())).thenAnswer((_) async => null);
     when(() => repository.getCompletedTrip(any()))
         .thenAnswer((_) async => null);
     when(() => location.isStreaming()).thenReturn(false);
@@ -134,6 +135,25 @@ void main() {
     expect(sessions.hasListener, isFalse);
     await sessions.close();
   });
+
+  for (final outcome in [RideStatus.cancelled, RideStatus.expired]) {
+    test(
+      '$outcome closes an offer even when the pointer clears first',
+      () async {
+        await publish(trip(RideStatus.offered), status: DriverStatus.offered);
+        when(() => repository.getEndedTrip('ride-123'))
+            .thenAnswer((_) async => trip(outcome));
+        await publish(null, status: DriverStatus.available);
+        expect(bloc.state, RideEnded(outcome));
+        bloc.add(const AcceptRideEvent());
+        await flush();
+        verifyNever(() => commands.acceptRide(any()));
+        bloc.add(const DismissEndedEvent());
+        await flush();
+        expect(bloc.state, isA<Online>());
+      },
+    );
+  }
 
   test('initial state waits for backend instead of assuming offline', () {
     expect(bloc.state, isA<Synchronizing>());

@@ -11,6 +11,7 @@ sealed class RideManagementEvent with _$RideManagementEvent {
   const factory RideManagementEvent.updateLocation(
     LocationData currentLocation,
   ) = UpdateLocationEvent;
+  const factory RideManagementEvent.dismissEnded() = DismissEndedEvent;
   const factory RideManagementEvent.retrySync() = RetrySyncEvent;
   const factory RideManagementEvent.dismissActionFeedback() =
       DismissActionFeedbackEvent;
