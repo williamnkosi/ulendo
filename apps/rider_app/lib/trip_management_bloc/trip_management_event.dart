@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:ulendo_models/models/location.dart';
+import 'package:ulendo_models/models/active_trip.dart';
 
 part 'trip_management_event.freezed.dart';
 
@@ -13,6 +14,14 @@ sealed class TripManagementEvent with _$TripManagementEvent {
       ActiveRideIdChangedEvent;
   const factory TripManagementEvent.assignmentWatchFailed(String message) =
       AssignmentWatchFailedEvent;
+  const factory TripManagementEvent.tripSnapshot(
+    String rideId,
+    ActiveTrip? trip,
+  ) = TripSnapshotEvent;
+  const factory TripManagementEvent.tripWatchFailed(
+    String rideId,
+    String message,
+  ) = TripWatchFailedEvent;
   const factory TripManagementEvent.accepted() = TripAcceptedEvent;
   const factory TripManagementEvent.arrivingAtPickup() =
       DriverArrivingAtPickupEvent;

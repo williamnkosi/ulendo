@@ -23,6 +23,8 @@ void main() {
     repository = MockTrips();
     when(() => repository.watchActiveRideId())
         .thenAnswer((_) => const Stream.empty());
+    when(() => repository.watchTrip(rideId: any(named: 'rideId')))
+        .thenAnswer((_) => const Stream.empty());
   });
 
   test('starts without an active request', () async {
@@ -183,4 +185,130 @@ void main() {
     expect(bloc.state.activeRideId, isNull);
     await pointers.close();
   });
+
+  test(
+    'stores initial live data and subsequent GPS updates in state',
+    () async {
+      final pointers = StreamController<String?>();
+      final trips = StreamController<ActiveTrip?>();
+      when(() => repository.watchActiveRideId())
+          .thenAnswer((_) => pointers.stream);
+      when(() => repository.watchTrip(rideId: 'ride-123'))
+          .thenAnswer((_) => trips.stream);
+      final bloc = TripManagementBloc(repository: repository);
+      const live = ActiveTrip(
+        rideId: 'ride-123',
+        riderId: 'rider',
+        driverId: 'driver',
+        status: RideStatus.accepted,
+        pickup: pickup,
+        dropoff: dropoff,
+      );
+      final received = bloc.stream.firstWhere((s) => s.activeTrip != null);
+      pointers.add('ride-123');
+      trips.add(live);
+      final state = await received;
+      expect(state.activeTrip, live);
+      // Phase mapping is step 5; restoring data must not invent a UI phase.
+      expect(state, isA<TripInitial>());
+      final updated = bloc.stream.firstWhere(
+        (s) => s.activeTrip?.driverLocation != null,
+      );
+      trips.add(
+        live.copyWith(
+          driverLocation: const DriverLocation(
+            latitude: 40,
+            longitude: -73,
+            updatedAt: 1000,
+          ),
+        ),
+      );
+      expect((await updated).activeTrip?.driverLocation?.latitude, 40);
+      await bloc.close();
+      expect(trips.hasListener, isFalse);
+      await pointers.close();
+      await trips.close();
+    },
+  );
+
+  test(
+    'switching pointers cancels the old trip and ignores late events',
+    () async {
+      final pointers = StreamController<String?>();
+      final firstTrip = StreamController<ActiveTrip?>();
+      final secondTrip = StreamController<ActiveTrip?>();
+      when(() => repository.watchActiveRideId())
+          .thenAnswer((_) => pointers.stream);
+      when(() => repository.watchTrip(rideId: 'ride-1'))
+          .thenAnswer((_) => firstTrip.stream);
+      when(() => repository.watchTrip(rideId: 'ride-2'))
+          .thenAnswer((_) => secondTrip.stream);
+      final bloc = TripManagementBloc(repository: repository);
+      const first = ActiveTrip(
+        rideId: 'ride-1',
+        riderId: 'rider',
+        driverId: 'driver',
+        status: RideStatus.accepted,
+        pickup: pickup,
+        dropoff: dropoff,
+      );
+      final received = bloc.stream.firstWhere((s) => s.activeTrip != null);
+      pointers.add('ride-1');
+      firstTrip.add(first);
+      await received;
+      final switched = bloc.stream.firstWhere(
+        (s) => s.activeTrip?.rideId == 'ride-2',
+      );
+      pointers.add('ride-2');
+      secondTrip.add(first.copyWith(rideId: 'ride-2'));
+      await switched;
+      expect(firstTrip.hasListener, isFalse);
+      bloc.add(const TripSnapshotEvent('ride-1', first));
+      bloc.add(const TripWatchFailedEvent('ride-1', 'Stale error'));
+      await Future<void>.delayed(Duration.zero);
+      expect(bloc.state.activeTrip?.rideId, 'ride-2');
+      final cleared = bloc.stream.firstWhere((s) => s.activeRideId == null);
+      pointers.add(null);
+      await cleared;
+      await bloc.close();
+      expect(secondTrip.hasListener, isFalse);
+      await pointers.close();
+      await firstTrip.close();
+      await secondTrip.close();
+    },
+  );
+
+  test(
+    'trip read failures preserve the assignment and last known snapshot',
+    () async {
+      final pointers = StreamController<String?>();
+      final trips = StreamController<ActiveTrip?>();
+      when(() => repository.watchActiveRideId())
+          .thenAnswer((_) => pointers.stream);
+      when(() => repository.watchTrip(rideId: 'ride-123'))
+          .thenAnswer((_) => trips.stream);
+      final bloc = TripManagementBloc(repository: repository);
+      final received = bloc.stream.firstWhere((s) => s.activeTrip != null);
+      pointers.add('ride-123');
+      trips.add(
+        const ActiveTrip(
+          rideId: 'ride-123',
+          riderId: 'rider',
+          driverId: 'driver',
+          status: RideStatus.accepted,
+          pickup: pickup,
+          dropoff: dropoff,
+        ),
+      );
+      await received;
+      final failed = bloc.stream.firstWhere((s) => s is TripError);
+      trips.addError(StateError('Read denied'));
+      final state = await failed;
+      expect(state.activeRideId, 'ride-123');
+      expect(state.activeTrip?.status, RideStatus.accepted);
+      await bloc.close();
+      await pointers.close();
+      await trips.close();
+    },
+  );
 }

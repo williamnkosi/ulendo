@@ -5,6 +5,7 @@ import 'package:firebase_database/firebase_database.dart';
 import 'package:ulendo_models/models/location.dart';
 import 'package:ulendo_models/models/ride_request_result.dart';
 import 'package:ulendo_models/models/rider_command.dart';
+import 'package:ulendo_models/models/active_trip.dart';
 
 /// Supported rider commands for the happy-path milestone.
 /// Live trip tracking will use database streams, not additional callables.
@@ -12,6 +13,9 @@ import 'package:ulendo_models/models/rider_command.dart';
 abstract class TripManagementRepository extends Equatable {
   /// Emits the initial assignment and subsequent changes; null means no ride.
   Stream<String?> watchActiveRideId();
+
+  /// Decodes the initial live record and subsequent status/location updates.
+  Stream<ActiveTrip?> watchTrip({required String rideId});
 
   /// Request a new trip
   Future<RideRequestResult> requestTrip({
@@ -55,6 +59,28 @@ class TripManagementRepositoryImpl extends TripManagementRepository {
 
   @override
   List<Object?> get props => [_functions];
+
+  @override
+  Stream<ActiveTrip?> watchTrip({required String rideId}) async* {
+    if (!RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(rideId)) {
+      throw const FormatException('Invalid ride ID');
+    }
+    final uid = (_auth ?? FirebaseAuth.instance).currentUser?.uid;
+    if (uid == null) throw StateError('Sign in to follow your ride');
+    yield* (_database ?? FirebaseDatabase.instance)
+        .ref('active_rides/$rideId')
+        .onValue
+        .map((event) {
+          final data = event.snapshot.value;
+          if (data == null) return null;
+          final trip = ActiveTrip.fromWire(data);
+          if (trip.rideId != rideId || trip.riderId != uid) {
+            throw const FormatException('Ride does not match this assignment');
+          }
+          return trip;
+        })
+        .distinct();
+  }
 
   @override
   Future<RideRequestResult> requestTrip({
