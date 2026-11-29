@@ -6,45 +6,44 @@ import 'package:ulendo_models/ulendo_models.dart';
 void main() {
   const pickup = Location(lat: -15, lng: 28, address: 'Pickup');
   const dropoff = Location(lat: -16, lng: 29, address: 'Dropoff');
-  const returnedPickup = Location(lat: -15.1, lng: 28.1, address: 'Confirmed');
 
   Map<Object?, Object?> successfulResponse() => {
-    'success': true,
-    'message': 'Ride request received successfully',
     'rideId': 'ride-123',
-    'pickup': Map<Object?, Object?>.from(returnedPickup.toJson()),
-    'dropoff': Map<Object?, Object?>.from(dropoff.toJson()),
+    'status': 'offered',
   };
 
-  test('calls requestRideFunction and returns server locations', () async {
-    final callable = _FakeCallable(response: successfulResponse());
-    final functions = _FakeFunctions(callable);
-    final repository = TripManagementRepositoryImpl(functions: functions);
+  test(
+    'sends backend coordinates and returns typed ride identity and status',
+    () async {
+      final callable = _FakeCallable(response: successfulResponse());
+      final functions = _FakeFunctions(callable);
+      final repository = TripManagementRepositoryImpl(functions: functions);
 
-    final result = await repository.requestTrip(
-      pickup: pickup,
-      dropoff: dropoff,
-    );
+      final result = await repository.requestTrip(
+        pickup: pickup,
+        dropoff: dropoff,
+      );
 
-    expect(functions.calledName, 'requestRideFunction');
-    expect(callable.parameters, {
-      'pickup': pickup.toJson(),
-      'dropoff': dropoff.toJson(),
-    });
-    expect(result, const RideRequest(pickup: returnedPickup, dropoff: dropoff));
-    expect(callable.callCount, 1);
-  });
+      expect(functions.calledName, 'requestRideFunction');
+      expect(callable.parameters, {
+        'pickup': {'latitude': -15.0, 'longitude': 28.0, 'address': 'Pickup'},
+        'dropoff': {'latitude': -16.0, 'longitude': 29.0, 'address': 'Dropoff'},
+      });
+      expect(result.rideId, 'ride-123');
+      expect(result.status, RideStatus.offered);
+      expect(callable.callCount, 1);
+    },
+  );
 
   for (final response in <Object?>[
     null,
     'invalid',
-    {...successfulResponse(), 'success': false},
-    {...successfulResponse()}..remove('success'),
-    {...successfulResponse()}..remove('pickup'),
-    {
-      ...successfulResponse(),
-      'dropoff': {'address': 'Missing coordinates'},
-    },
+    {...successfulResponse()}..remove('rideId'),
+    {...successfulResponse()}..remove('status'),
+    {...successfulResponse(), 'rideId': ''},
+    {...successfulResponse(), 'status': 'accepted'},
+    {...successfulResponse(), 'status': 'unknown'},
+    {'success': true, 'rideId': 'ride-123'},
   ]) {
     test('rejects malformed or unsuccessful response: $response', () async {
       final repository = TripManagementRepositoryImpl(
@@ -57,6 +56,20 @@ void main() {
       );
     });
   }
+
+  test('no available driver returns a valid requested status', () async {
+    final repository = TripManagementRepositoryImpl(
+      functions: _FakeFunctions(
+        _FakeCallable(response: {'rideId': 'ride-123', 'status': 'requested'}),
+      ),
+    );
+    final result = await repository.requestTrip(
+      pickup: pickup,
+      dropoff: dropoff,
+    );
+    expect(result.rideId, 'ride-123');
+    expect(result.status, RideStatus.requested);
+  });
 
   test(
     'reports callable failure without returning a successful request',

@@ -2,11 +2,13 @@ import 'package:equatable/equatable.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:ulendo_models/models/location.dart';
 import 'package:ulendo_models/models/ride_request.dart';
+import 'package:ulendo_models/models/ride_request_result.dart';
+import 'package:ulendo_models/models/rider_command.dart';
 
 /// Abstract repository for managing the complete trip lifecycle
 abstract class TripManagementRepository extends Equatable {
   /// Request a new trip
-  Future<RideRequest> requestTrip({
+  Future<RideRequestResult> requestTrip({
     required Location pickup,
     required Location dropoff,
   });
@@ -45,28 +47,28 @@ class TripManagementRepositoryImpl extends TripManagementRepository {
   List<Object?> get props => [_functions];
 
   @override
-  Future<RideRequest> requestTrip({
+  Future<RideRequestResult> requestTrip({
     required Location pickup,
     required Location dropoff,
   }) async {
     try {
-      final callable = _functions.httpsCallable('requestRideFunction');
+      final callable = _functions.httpsCallable(
+        RiderCommand.requestRide.functionName,
+      );
       final response = await callable.call({
-        'pickup': pickup.toJson(),
-        'dropoff': dropoff.toJson(),
+        'pickup': {
+          'latitude': pickup.lat,
+          'longitude': pickup.lng,
+          'address': pickup.address,
+        },
+        'dropoff': {
+          'latitude': dropoff.lat,
+          'longitude': dropoff.lng,
+          'address': dropoff.address,
+        },
       });
 
-      final data = response.data;
-      if (data is! Map || data['success'] != true) {
-        throw const FormatException('Invalid ride request response');
-      }
-
-      // The callable also returns rideId and message; RideRequest currently
-      // represents only the requested locations.
-      return RideRequest.fromJson({
-        'pickup': Map<String, dynamic>.from(data['pickup'] as Map),
-        'dropoff': Map<String, dynamic>.from(data['dropoff'] as Map),
-      });
+      return RideRequestResult.fromWire(response.data);
     } catch (e) {
       throw Exception('Failed to request trip: $e');
     }
