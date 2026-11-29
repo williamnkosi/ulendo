@@ -1,5 +1,5 @@
 import "../config/firebase";
-import { getDatabase } from "firebase-admin/database";
+import { Database, getDatabase } from "firebase-admin/database";
 import { getFirestore } from "firebase-admin/firestore";
 import { https } from "firebase-functions/v1";
 import {
@@ -10,6 +10,7 @@ export async function setDriverAvailability(
   driverId: string,
   data: unknown,
   status: DriverStatusEnum.AVAILABLE | DriverStatusEnum.OFFLINE,
+  db: Database = getDatabase(),
 ): Promise<DriverAvailabilityResponse> {
   if (data !== undefined && data !== null &&
     (typeof data !== "object" || Array.isArray(data) ||
@@ -21,30 +22,38 @@ export async function setDriverAvailability(
   if (!Array.isArray(roles) || !roles.includes("driver")) {
     throw new https.HttpsError("permission-denied", "Driver account required.");
   }
-  const ref = getDatabase().ref(`drivers/${driverId}`);
-  const snapshot = await ref.get();
-  const driver = snapshot.val() as DriverState | null;
-  if (driver?.activeRideId || driver?.status === DriverStatusEnum.OFFERED ||
-    driver?.status === DriverStatusEnum.BUSY) {
-    throw new https.HttpsError(
-      "failed-precondition", "Finish the assigned ride before changing status.",
-    );
-  }
-  if (status === DriverStatusEnum.AVAILABLE) {
-    const location = driver?.location;
-    if (!location || typeof location.latitude !== "number" ||
-      !Number.isFinite(location.latitude) || Math.abs(location.latitude) > 90 ||
-      typeof location.longitude !== "number" ||
-      !Number.isFinite(location.longitude) ||
-      Math.abs(location.longitude) > 180 ||
-      typeof location.updatedAt !== "number" ||
-      !Number.isFinite(location.updatedAt)) {
-      throw new https.HttpsError(
-        "failed-precondition", "Publish a valid location before going online.",
-      );
+  const ref = db.ref(`drivers/${driverId}`);
+  const assigned = "Finish the assigned ride before changing status.";
+  const missingLocation = "Publish a valid location before going online.";
+  let rejection = assigned;
+  const result = await ref.transaction((driver: DriverState | null) => {
+    rejection = assigned;
+    if (driver?.activeRideId || driver?.status === DriverStatusEnum.OFFERED ||
+      driver?.status === DriverStatusEnum.BUSY) {
+      return; // Abort rather than overwrite a concurrent assignment.
     }
+    if (status === DriverStatusEnum.AVAILABLE) {
+      rejection = missingLocation;
+      // The first SDK callback can be null before server data is cached.
+      // Comparing that null with the server lets the SDK retry with real data.
+      if (driver === null) return null;
+      const location = driver.location;
+      if (!location || typeof location.latitude !== "number" ||
+        !Number.isFinite(location.latitude) ||
+        Math.abs(location.latitude) > 90 ||
+        typeof location.longitude !== "number" ||
+        !Number.isFinite(location.longitude) ||
+        Math.abs(location.longitude) > 180 ||
+        typeof location.updatedAt !== "number" ||
+        !Number.isFinite(location.updatedAt)) {
+        return;
+      }
+    }
+    // Preserve location, tokens, pointers, and any other driver metadata.
+    return { ...driver, status };
+  }, undefined, false);
+  if (!result.committed || result.snapshot.val()?.status !== status) {
+    throw new https.HttpsError("failed-precondition", rejection);
   }
-  // Location, tokens, and ride pointers remain untouched.
-  await ref.update({ status });
   return { driverId, status };
 }
