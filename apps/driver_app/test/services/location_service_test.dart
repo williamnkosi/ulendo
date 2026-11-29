@@ -18,8 +18,12 @@ void main() {
   late MockReference rideReference;
   late MockSnapshot pointer;
   late LocationService service;
+  late LocationPermission permission;
+  late bool gpsEnabled;
 
   setUp(() {
+    permission = LocationPermission.whileInUse;
+    gpsEnabled = true;
     final database = MockDatabase();
     reference = MockReference();
     locationReference = MockReference();
@@ -46,7 +50,8 @@ void main() {
       database: database,
       driverId: 'driver-123',
       getPosition: () async => position,
-      getPermission: () async => LocationPermission.whileInUse,
+      getPermission: () async => permission,
+      serviceEnabled: () async => gpsEnabled,
     );
   });
 
@@ -75,13 +80,64 @@ void main() {
   test('failed initial upload prevents streaming from starting', () async {
     when(() => locationReference.update(any()))
         .thenAnswer((_) async => throw StateError('Write denied'));
+    final failure = service.listenToLocationUpdates().first;
+    final observed = expectLater(
+      failure,
+      throwsA(isA<LocationServiceException>()),
+    );
     await expectLater(
       service.startLocationStreaming(),
       throwsA(isA<LocationServiceException>()),
     );
+    await observed;
     expect(service.isStreaming(), isFalse);
     expect(service.currentLocation, isNull);
     verifyNever(() => reference.remove());
+  });
+
+  test('periodic permission loss is visible and tracking recovers after restoration', () async {
+    final failures = <Object>[];
+    final locations = <Object>[];
+    final subscription = service.listenToLocationUpdates().listen(
+      locations.add,
+      onError: failures.add,
+    );
+    await service.startLocationStreaming(
+      updateInterval: const Duration(milliseconds: 10),
+    );
+    permission = LocationPermission.denied;
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(
+      failures.whereType<LocationServiceException>().any(
+        (e) => e.message.contains('permission'),
+      ),
+      isTrue,
+    );
+    permission = LocationPermission.whileInUse;
+    final count = locations.length;
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(locations.length, greaterThan(count));
+    await subscription.cancel();
+  });
+
+  test('disabled GPS reports an actionable error without uploading', () async {
+    gpsEnabled = false;
+    final failure = expectLater(
+      service.listenToLocationUpdates().first,
+      throwsA(
+        isA<LocationServiceException>().having(
+          (e) => e.message,
+          'message',
+          contains('GPS is off'),
+        ),
+      ),
+    );
+    await expectLater(
+      service.startLocationStreaming(),
+      throwsA(isA<LocationServiceException>()),
+    );
+    await failure;
+    verifyNever(() => locationReference.update(any()));
   });
 
   test(
