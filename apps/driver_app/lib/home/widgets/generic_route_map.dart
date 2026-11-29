@@ -6,6 +6,8 @@ import 'package:logger/logger.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:ulendo_models/models/location_data.dart';
 
+import '../../rides/widgets/trip_action_button.dart';
+
 /// Generic reusable map widget for route navigation
 /// Works for both pickup and destination navigation
 class GenericRouteMap extends StatefulWidget {
@@ -18,6 +20,7 @@ class GenericRouteMap extends StatefulWidget {
   final VoidCallback onArrived;
   final String mapTitle;
   final double arrivalThresholdKm;
+  final bool isActionPending;
 
   const GenericRouteMap({
     required this.destinationAddress,
@@ -29,6 +32,7 @@ class GenericRouteMap extends StatefulWidget {
     required this.onArrived,
     required this.mapTitle,
     this.arrivalThresholdKm = 0.1, // 100 meters by default
+    this.isActionPending = false,
     super.key,
   });
 
@@ -203,7 +207,8 @@ class _GenericRouteMapState extends State<GenericRouteMap> {
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
-              child: ElevatedButton(
+              child: TripActionButton(
+                isLoading: widget.isActionPending,
                 onPressed: isArrived ? widget.onArrived : null,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: isArrived
@@ -212,16 +217,9 @@ class _GenericRouteMapState extends State<GenericRouteMap> {
                   disabledBackgroundColor: Colors.grey.shade300,
                   padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
-                child: Text(
-                  isArrived
-                      ? widget.buttonLabel
-                      : '${distance.toStringAsFixed(2)} km away',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: isArrived ? Colors.white : Colors.grey.shade600,
-                  ),
-                ),
+                label: isArrived || widget.isActionPending
+                    ? widget.buttonLabel
+                    : '${distance.toStringAsFixed(2)} km away',
               ),
             ),
           ],

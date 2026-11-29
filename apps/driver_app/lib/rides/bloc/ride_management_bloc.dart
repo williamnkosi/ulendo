@@ -121,8 +121,15 @@ class RideManagementBloc
   bool? _availabilityTarget;
   TripActionFeedback _action = const TripActionFeedback.idle();
   (String, RideStatus)? _actionOrigin;
+  Object? _tripCommandToken;
 
   void _clearAction() {
+    // A confirmed phase change resolves the logical action even if its HTTP
+    // acknowledgement is late. Its completion must not unlock a newer action.
+    if (_tripCommandToken != null) {
+      _tripCommandToken = null;
+      _commandPending = false;
+    }
     _action = const TripActionFeedback.idle();
     _actionOrigin = null;
   }
@@ -465,17 +472,23 @@ class RideManagementBloc
     }
     _commandPending = true;
     final origin = (trip.rideId, expected);
+    final token = Object();
+    _tripCommandToken = token;
     _actionOrigin = origin;
     _action = TripActionFeedback.submitting(action);
     _render(emit);
     try {
       await command(trip.rideId);
-      if (_actionOrigin == origin && !emit.isDone) {
+      if (identical(_tripCommandToken, token) &&
+          _actionOrigin == origin &&
+          !emit.isDone) {
         _action = TripActionFeedback.awaitingConfirmation(action);
         if (_synchronized) _render(emit);
       }
     } catch (_) {
-      if (_actionOrigin == origin && !emit.isDone) {
+      if (identical(_tripCommandToken, token) &&
+          _actionOrigin == origin &&
+          !emit.isDone) {
         _action = TripActionFeedback.failure(
           action,
           'Could not confirm the trip update. Your last confirmed trip is shown.',
@@ -483,7 +496,10 @@ class RideManagementBloc
         if (_synchronized) _render(emit);
       }
     } finally {
-      _commandPending = false;
+      if (identical(_tripCommandToken, token)) {
+        _tripCommandToken = null;
+        _commandPending = false;
+      }
     }
   }
 

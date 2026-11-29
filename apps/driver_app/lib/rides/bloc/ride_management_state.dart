@@ -73,3 +73,8 @@ extension RideActionFeedback on RideManagementState {
     _ => const TripActionFeedback.idle(),
   };
 }
+
+extension TripActionProgress on TripActionFeedback {
+  bool get isPending =>
+      this is TripActionSubmitting || this is TripActionAwaitingConfirmation;
+}

@@ -116,6 +116,7 @@ class _DriverHomePageState extends State<DriverHomePage> {
                             currentLocation: rideState.currentLocation,
                             polylines: rideState.polylines,
                             buttonLabel: 'Arrived at Pickup ✓',
+                            isActionPending: rideState.action.isPending,
                             mapTitle: 'En Route to Pickup',
                             onArrived: () {
                               context.read<RideManagementBloc>().add(
@@ -142,6 +143,7 @@ class _DriverHomePageState extends State<DriverHomePage> {
                             currentLocation: rideState.currentLocation,
                             polylines: rideState.polylines,
                             buttonLabel: 'Completed Ride ✓',
+                            isActionPending: rideState.action.isPending,
                             mapTitle: 'En Route to Destination',
                             onArrived: () {
                               context.read<RideManagementBloc>().add(

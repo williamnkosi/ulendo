@@ -3,6 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:logger/logger.dart';
 import 'package:driver_app/rides/bloc/ride_management_bloc.dart';
 
+import '../../rides/widgets/trip_action_button.dart';
+
 /// Screen displayed when driver is waiting for passenger at pickup location
 class WaitingScreen extends StatelessWidget {
   const WaitingScreen({super.key});
@@ -41,7 +43,9 @@ class WaitingScreen extends StatelessWidget {
                   padding: const EdgeInsets.all(16),
                   child: SizedBox(
                     width: double.infinity,
-                    child: ElevatedButton(
+                    child: TripActionButton(
+                      label: 'Passenger Boarded ✓',
+                      isLoading: state.action.isPending,
                       onPressed: () {
                         logger.i(
                           'Passenger boarded - starting route to destination',
@@ -55,14 +59,6 @@ class WaitingScreen extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      child: const Text(
-                        'Passenger Boarded ✓',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
                         ),
                       ),
                     ),
