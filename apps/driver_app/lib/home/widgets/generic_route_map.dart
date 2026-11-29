@@ -12,7 +12,7 @@ class GenericRouteMap extends StatefulWidget {
   final String destinationAddress;
   final double destinationLat;
   final double destinationLng;
-  final LocationData currentLocation;
+  final LocationData? currentLocation;
   final Set<Polyline>? polylines;
   final String buttonLabel;
   final VoidCallback onArrived;
@@ -71,6 +71,25 @@ class _GenericRouteMapState extends State<GenericRouteMap> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.currentLocation == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(widget.mapTitle),
+              const SizedBox(height: 12),
+              Text(widget.destinationAddress),
+              const SizedBox(height: 12),
+              const Text(
+                'Waiting for your GPS location. Your trip is still active.',
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Scaffold(
       body: _currentCameraPosition == null
           ? Center(
@@ -108,8 +127,8 @@ class _GenericRouteMapState extends State<GenericRouteMap> {
 
   Widget _buildRouteInfoPanel() {
     final distance = _calculateDistance(
-      widget.currentLocation.latitude,
-      widget.currentLocation.longitude,
+      widget.currentLocation!.latitude,
+      widget.currentLocation!.longitude,
       widget.destinationLat,
       widget.destinationLng,
     );
@@ -156,9 +175,7 @@ class _GenericRouteMapState extends State<GenericRouteMap> {
                         widget.destinationAddress,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w500,
-                        ),
+                        style: const TextStyle(fontWeight: FontWeight.w500),
                       ),
                     ],
                   ),
@@ -179,10 +196,7 @@ class _GenericRouteMapState extends State<GenericRouteMap> {
                 ),
                 Text(
                   'Routes: ${widget.polylines?.length ?? 0}',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Colors.grey,
-                  ),
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
                 ),
               ],
             ),
@@ -205,9 +219,7 @@ class _GenericRouteMapState extends State<GenericRouteMap> {
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: isArrived
-                        ? Colors.white
-                        : Colors.grey.shade600,
+                    color: isArrived ? Colors.white : Colors.grey.shade600,
                   ),
                 ),
               ),
@@ -239,10 +251,11 @@ class _GenericRouteMapState extends State<GenericRouteMap> {
   }
 
   void _updateMap() {
+    if (widget.currentLocation == null) return;
     _logger.i(
       'Updating map for ${widget.mapTitle}: '
-      'current=(${widget.currentLocation.latitude.toStringAsFixed(4)}, '
-      '${widget.currentLocation.longitude.toStringAsFixed(4)})',
+      'current=(${widget.currentLocation!.latitude.toStringAsFixed(4)}, '
+      '${widget.currentLocation!.longitude.toStringAsFixed(4)})',
     );
 
     // Create markers
@@ -251,8 +264,8 @@ class _GenericRouteMapState extends State<GenericRouteMap> {
       Marker(
         markerId: const MarkerId('driver'),
         position: LatLng(
-          widget.currentLocation.latitude,
-          widget.currentLocation.longitude,
+          widget.currentLocation!.latitude,
+          widget.currentLocation!.longitude,
         ),
         infoWindow: const InfoWindow(title: 'Your Location'),
         icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueBlue),
@@ -270,14 +283,14 @@ class _GenericRouteMapState extends State<GenericRouteMap> {
       _markers = newMarkers;
       _currentCameraPosition = CameraPosition(
         target: LatLng(
-          widget.currentLocation.latitude,
-          widget.currentLocation.longitude,
+          widget.currentLocation!.latitude,
+          widget.currentLocation!.longitude,
         ),
         zoom: 17.0,
       );
       _logger.i(
         'setState: Updated markers (${_markers.length}), '
-        'camera at (${widget.currentLocation.latitude}, ${widget.currentLocation.longitude})',
+        'camera at (${widget.currentLocation!.latitude}, ${widget.currentLocation!.longitude})',
       );
     });
   }

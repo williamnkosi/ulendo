@@ -53,12 +53,56 @@ class _DriverHomePageState extends State<DriverHomePage> {
             if (state is PermissionsDriverGranted) {
               return BlocBuilder<RideManagementBloc, RideManagementState>(
                 builder: (context, rideState) {
+                  if (rideState is Synchronizing) {
+                    return const Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(),
+                          SizedBox(height: 16),
+                          Text('Synchronizing your trip…'),
+                        ],
+                      ),
+                    );
+                  }
+                  if (rideState is SyncFailure ||
+                      rideState is RideManagementError) {
+                    final message = rideState is SyncFailure
+                        ? rideState.message
+                        : (rideState as RideManagementError).message;
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(message, textAlign: TextAlign.center),
+                            const SizedBox(height: 16),
+                            ElevatedButton(
+                              onPressed: () => context
+                                  .read<RideManagementBloc>()
+                                  .add(const RetrySyncEvent()),
+                              child: const Text('Retry synchronization'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
                   if (rideState is Offline) {
                     return const DriverOfflineScreen();
+                  }
+                  if (rideState is AvailabilityChanging) {
+                    return rideState.goingOnline
+                        ? const DriverOfflineScreen()
+                        : const LiveLocationMap();
                   }
                   // Show generic route map for pickup navigation
                   if (rideState is EnRouteToPickup) {
                     return GenericRouteMap(
+                      key: ValueKey(
+                        rideState.rideId + rideState.runtimeType.toString(),
+                      ),
                       destinationAddress: rideState.rideRequest.pickup.address,
                       destinationLat: rideState.rideRequest.pickup.lat,
                       destinationLng: rideState.rideRequest.pickup.lng,
@@ -80,6 +124,9 @@ class _DriverHomePageState extends State<DriverHomePage> {
                   // Show generic route map for destination navigation
                   if (rideState is EnRouteToDestination) {
                     return GenericRouteMap(
+                      key: ValueKey(
+                        rideState.rideId + rideState.runtimeType.toString(),
+                      ),
                       destinationAddress: rideState.rideRequest.dropoff.address,
                       destinationLat: rideState.rideRequest.dropoff.lat,
                       destinationLng: rideState.rideRequest.dropoff.lng,
