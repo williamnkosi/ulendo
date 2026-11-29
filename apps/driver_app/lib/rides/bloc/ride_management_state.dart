@@ -3,6 +3,7 @@ part of 'ride_management_bloc.dart';
 /// Action progress is independent of the last confirmed trip phase.
 @freezed
 sealed class TripActionFeedback with _$TripActionFeedback {
+  const factory TripActionFeedback.reconnecting() = TripActionReconnecting;
   const factory TripActionFeedback.idle() = TripActionIdle;
   const factory TripActionFeedback.submitting(RideCommand command) =
       TripActionSubmitting;
@@ -77,5 +78,7 @@ extension RideActionFeedback on RideManagementState {
 
 extension TripActionProgress on TripActionFeedback {
   bool get isPending =>
-      this is TripActionSubmitting || this is TripActionAwaitingConfirmation;
+      this is TripActionSubmitting ||
+      this is TripActionAwaitingConfirmation ||
+      this is TripActionReconnecting;
 }

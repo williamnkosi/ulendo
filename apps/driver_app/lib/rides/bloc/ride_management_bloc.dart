@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter/foundation.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:ulendo_models/models/active_trip.dart';
@@ -42,12 +43,35 @@ class RideManagementBloc
         _synchronized = false;
         _availabilityTarget = null;
         _clearAction();
-        emit(SyncFailure(event.message));
+        if (_session?.trip != null) {
+          _action = const TripActionFeedback.reconnecting();
+          _render(emit);
+        } else {
+          emit(SyncFailure(event.message));
+        }
       }
     });
     on<RetrySyncEvent>((event, emit) async {
-      emit(const Synchronizing());
+      if (_session?.trip == null) emit(const Synchronizing());
       await _listen();
+    });
+    on<RetryTrackingEvent>((event, emit) async {
+      if (!isOnline || _retryingTracking) return;
+      _retryingTracking = true;
+      try {
+        try {
+          await _tracking;
+        } catch (_) {
+          // Retry from the restored settings even if the previous start failed.
+        }
+        if (!isOnline || isClosed) return;
+        await _location.stopLocationStreaming();
+        await _startTracking();
+      } catch (error) {
+        _showTrackingIssue(error);
+      } finally {
+        _retryingTracking = false;
+      }
     });
     on<DismissActionFeedbackEvent>((event, emit) {
       if (_action is TripActionFailure && _synchronized) {
@@ -114,6 +138,15 @@ class RideManagementBloc
     unawaited(_listen());
   }
 
+  /// Tracking health does not replace the confirmed ride phase.
+  final trackingWarning = ValueNotifier<String?>(null);
+  void _showTrackingIssue(Object error) {
+    if (isClosed) return;
+    trackingWarning.value = error is LocationServiceException
+        ? error.message
+        : 'Location tracking is interrupted. Check GPS and your connection.';
+  }
+
   final LocationService _location;
   final PolylineService _polylines;
   final RideManagementService _commands;
@@ -129,6 +162,7 @@ class RideManagementBloc
   Set<Polyline> _route = {};
   (String, RideStatus)? _routeKey;
   Future<void>? _tracking;
+  bool _retryingTracking = false;
   int _revision = 0;
   int _listenerVersion = 0;
   bool _synchronized = false;
@@ -195,6 +229,14 @@ class RideManagementBloc
   }
 
   Future<void> _startTrackingOnce() async {
+    _locationSubscription ??= _location.listenToLocationUpdates().listen((
+      location,
+    ) {
+      if (!isClosed) {
+        trackingWarning.value = null;
+        add(UpdateLocationEvent(location));
+      }
+    }, onError: (Object error, StackTrace stack) => _showTrackingIssue(error));
     await _presence.start();
     if (!_location.isStreaming()) {
       await _location.startLocationStreaming(
@@ -202,14 +244,7 @@ class RideManagementBloc
       );
     }
     _currentLocation = _location.currentLocation ?? _currentLocation;
-    _locationSubscription ??= _location.listenToLocationUpdates().listen(
-      (location) {
-        if (!isClosed) add(UpdateLocationEvent(location));
-      },
-      onError: (Object error, StackTrace stack) {
-        // GPS errors do not change authoritative trip identity or status.
-      },
-    );
+    trackingWarning.value = null;
   }
 
   Future<void> _onSession(
@@ -218,6 +253,7 @@ class RideManagementBloc
   ) async {
     if (event.revision != _revision) return;
     final previous = _lastTrip;
+    if (_action is TripActionReconnecting) _clearAction();
     if (_actionOrigin case final origin?) {
       if (event.session.rideId != origin.$1 ||
           (event.session.trip != null &&
@@ -248,7 +284,17 @@ class RideManagementBloc
     if (event.session.rideId != null && trip == null) {
       _route = {};
       _routeKey = null;
-      emit(const Synchronizing());
+      if (previous?.rideId == event.session.rideId) {
+        _session = (
+          availability: event.session.availability,
+          rideId: event.session.rideId,
+          trip: previous,
+        );
+        _action = const TripActionFeedback.reconnecting();
+        _render(emit);
+      } else {
+        emit(const Synchronizing());
+      }
       return;
     }
     if (event.session.rideId == null) {
@@ -305,6 +351,7 @@ class RideManagementBloc
     _synchronized = true;
     _render(emit);
     if (event.session.availability == DriverStatus.offline) {
+      trackingWarning.value = null;
       try {
         await _tracking;
         if (event.revision != _revision || emit.isDone) return;
@@ -318,8 +365,8 @@ class RideManagementBloc
     }
     try {
       await _startTracking();
-    } catch (_) {
-      // A GPS failure must not hide an assigned trip.
+    } catch (error) {
+      _showTrackingIssue(error);
     }
     if (event.revision != _revision || emit.isDone) return;
     _render(emit);
@@ -487,7 +534,8 @@ class RideManagementBloc
         await _commands.goOffline();
       }
       // The stream, rather than the acknowledgement, updates lifecycle state.
-    } catch (_) {
+    } catch (error) {
+      if (error is LocationServiceException) _showTrackingIssue(error);
       if (revision == _revision && !emit.isDone) {
         _availabilityTarget = null;
         emit(
@@ -561,6 +609,7 @@ class RideManagementBloc
     } catch (_) {}
     await _locationSubscription?.cancel();
     await _location.dispose();
-    return super.close();
+    await super.close();
+    trackingWarning.dispose();
   }
 }

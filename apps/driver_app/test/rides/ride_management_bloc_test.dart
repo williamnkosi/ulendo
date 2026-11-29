@@ -182,6 +182,26 @@ void main() {
     },
   );
 
+  test('tracking errors retain trip controls and successful updates clear the warning', () async {
+    final updates = StreamController<LocationData>.broadcast();
+    when(() => location.listenToLocationUpdates())
+        .thenAnswer((_) => updates.stream);
+    await publish(trip(RideStatus.arrived));
+    updates.addError(LocationServiceException('GPS is off.'));
+    await flush();
+    expect(bloc.state, isA<Waiting>());
+    expect(bloc.trackingWarning.value, 'GPS is off.');
+    bloc.add(const PassengerPickedUpEvent());
+    await flush();
+    verify(() => commands.startRide('ride-123')).called(1);
+    updates.add(
+      const LocationData(driverId: 'driver-123', latitude: 1, longitude: 2),
+    );
+    await flush();
+    expect(bloc.trackingWarning.value, isNull);
+    await updates.close();
+  });
+
   test('initial state waits for backend instead of assuming offline', () {
     expect(bloc.state, isA<Synchronizing>());
     expect(bloc.canChangeAvailability, isFalse);
@@ -430,12 +450,16 @@ void main() {
     expect(bloc.state, isA<Online>());
   });
 
-  test('disconnect clears controls; reconnect restores latest phase', () async {
+  test('disconnect retains the trip with disabled actions; reconnect restores progress', () async {
     await publish(trip(RideStatus.accepted));
     sessions.addError(StateError('Disconnected'));
     await flush();
-    expect(bloc.state, isA<SyncFailure>());
+    expect(bloc.state, isA<EnRouteToPickup>());
+    expect(bloc.state.actionFeedback, isA<TripActionReconnecting>());
+    expect(bloc.state.actionFeedback.isPending, isTrue);
     expect(bloc.canChangeAvailability, isFalse);
+    await publish(null, pendingId: 'ride-123');
+    expect(bloc.state, isA<EnRouteToPickup>());
     bloc.add(const ArrivedAtPickupEvent());
     await flush();
     verifyNever(() => commands.arriveAtPickup(any()));
