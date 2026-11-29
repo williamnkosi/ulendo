@@ -19,6 +19,8 @@ class TripActionFeedbackBanner extends StatelessWidget {
       builder: (context, feedback) {
         final message = switch (feedback) {
           TripActionIdle() => null,
+          TripActionReconnecting() =>
+            'Connection lost. Trip actions will resume after reconnecting.',
           TripActionSubmitting(:final command) => switch (command) {
             RideCommand.decline => 'Declining ride…',
             RideCommand.accept => 'Accepting ride…',
@@ -62,6 +64,13 @@ class TripActionFeedbackBanner extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (feedback is TripActionReconnecting)
+                  TextButton(
+                    onPressed: () => context.read<RideManagementBloc>().add(
+                      const RetrySyncEvent(),
+                    ),
+                    child: const Text('Retry'),
+                  ),
                 if (failed)
                   TextButton(
                     onPressed: () => context.read<RideManagementBloc>().add(

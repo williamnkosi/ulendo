@@ -6,6 +6,7 @@ import 'package:driver_app/rides/bloc/ride_management_bloc.dart';
 import 'package:driver_app/rides/widgets/trip_action_feedback_banner.dart';
 
 import 'widgets/trip_action_button.dart';
+import 'widgets/driver_recovery_panel.dart';
 
 final _logger = Logger(
   printer: PrefixPrinter(
@@ -53,6 +54,7 @@ class RideDetailsPage extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    const DriverRecoveryPanel(observeLifecycle: false),
                     const TripActionFeedbackBanner(),
                     // Ride Status Card
                     Card(

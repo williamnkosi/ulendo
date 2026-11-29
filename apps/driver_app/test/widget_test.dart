@@ -15,6 +15,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:ulendo_core/permissions/permissions_bloc.dart';
+import 'package:ulendo_core/services/permissions_service.dart';
+import 'package:driver_app/rides/widgets/driver_recovery_panel.dart';
 
 class MockRides extends MockBloc<RideManagementEvent, RideManagementState>
     implements RideManagementBloc {}
@@ -26,9 +28,15 @@ void main() {
   late MockRides rides;
   late MockPermissions permissions;
 
-  setUpAll(() => registerFallbackValue(const RetrySyncEvent()));
+  setUpAll(() {
+    registerFallbackValue(const RetrySyncEvent());
+    registerFallbackValue(const CheckDriverPermissionsEvent());
+  });
   setUp(() {
     rides = MockRides();
+    final warning = ValueNotifier<String?>(null);
+    when(() => rides.trackingWarning).thenReturn(warning);
+    addTearDown(warning.dispose);
     permissions = MockPermissions();
     when(() => rides.isOnline).thenReturn(false);
     when(() => rides.canChangeAvailability).thenReturn(false);
@@ -57,6 +65,55 @@ void main() {
       ),
     );
   }
+
+  testWidgets('recovery warnings keep content visible and recheck on resume', (
+    tester,
+  ) async {
+    final states = StreamController<PermissionsState>();
+    whenListen(
+      permissions,
+      states.stream,
+      initialState: const PermissionsSuccess(
+        grantedPermissions: [],
+        deniedPermissions: [RideSharingPermission.fineLocation],
+      ),
+    );
+    when(() => rides.isOnline).thenReturn(true);
+    rides.trackingWarning.value = 'GPS is off.';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MultiBlocProvider(
+          providers: [
+            BlocProvider<RideManagementBloc>.value(value: rides),
+            BlocProvider<PermissionsBloc>.value(value: permissions),
+          ],
+          child: const Scaffold(
+            body: Column(
+              children: [DriverRecoveryPanel(), Text('Trip controls')],
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Trip controls'), findsOneWidget);
+    expect(find.text('GPS is off.'), findsOneWidget);
+    await tester.tap(find.text('App settings').first);
+    verify(() => permissions.add(const OpenAppSettingsEvent())).called(1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    verify(() => permissions.add(const CheckDriverPermissionsEvent()))
+        .called(1);
+    verify(() => rides.add(const RetryTrackingEvent())).called(1);
+    rides.trackingWarning.value = null;
+    states.add(const PermissionsDriverGranted());
+    await tester.pump();
+    expect(find.text('GPS is off.'), findsNothing);
+    expect(find.text('Retry permissions'), findsNothing);
+    expect(find.text('Trip controls'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await states.close();
+  });
 
   testWidgets('startup shows synchronization instead of an offline screen', (
     tester,
@@ -159,8 +216,11 @@ void main() {
       whenListen(rides, states.stream, initialState: offered);
       await tester.pumpWidget(
         MaterialApp(
-          home: BlocProvider<RideManagementBloc>.value(
-            value: rides,
+          home: MultiBlocProvider(
+            providers: [
+              BlocProvider<RideManagementBloc>.value(value: rides),
+              BlocProvider<PermissionsBloc>.value(value: permissions),
+            ],
             child: const RideDetailsPage(),
           ),
         ),
