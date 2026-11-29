@@ -6,10 +6,14 @@ import { distanceBetween } from "geofire-common";
 import {
   DriverState, DriverStatusEnum, RideData, RideStatusEnum,
 } from "../types/index";
+import {
+  DriverPresence, hasLiveConnection, isRecent, LOCATION_MAX_AGE_MS,
+} from "../drivers/connection_health_helper";
 
 interface MatchingState {
   drivers?: Record<string, DriverState>;
   active_rides?: Record<string, RideData>;
+  driver_presence?: Record<string, DriverPresence>;
 }
 
 // Candidate discovery is advisory. Eligibility and both sides of assignment
@@ -32,11 +36,14 @@ export async function matchDriver(
     if (!live || live.riderId !== ride.riderId || live.driverId ||
       live.status !== RideStatusEnum.REQUESTED) return current;
     let nearest = Infinity;
+    const now = Date.now();
     for (const id of candidates) {
       const state = current.drivers?.[id];
       const location = state?.location;
       if (!state || state.status !== DriverStatusEnum.AVAILABLE ||
         id === live.riderId || state.activeRideId || !location ||
+        !hasLiveConnection(current.driver_presence?.[id], now) ||
+        !isRecent(location.updatedAt, now, LOCATION_MAX_AGE_MS) ||
         !Number.isFinite(location.latitude) ||
         !Number.isFinite(location.longitude) ||
         Math.abs(location.latitude) > 90 ||
