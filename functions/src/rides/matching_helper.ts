@@ -9,7 +9,7 @@ import {
 import {
   DriverPresence, hasLiveConnection, isRecent, LOCATION_MAX_AGE_MS,
 } from "../drivers/connection_health_helper";
-import { OFFER_DURATION_MS } from "./end_ride_helper";
+import { OFFER_DURATION_MS, searchExpired } from "./end_ride_helper";
 
 interface MatchingState {
   drivers?: Record<string, DriverState>;
@@ -38,6 +38,7 @@ export async function matchDriver(
       live.status !== RideStatusEnum.REQUESTED) return current;
     let nearest = Infinity;
     const now = Date.now();
+    if (searchExpired(live, now)) return current;
     for (const id of candidates) {
       const state = current.drivers?.[id];
       const location = state?.location;

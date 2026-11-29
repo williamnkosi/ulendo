@@ -21,7 +21,7 @@ const { matchDriver } = require("../../lib/rides/matching_helper");
 const { expireDisconnectedDrivers } = require("../../lib/drivers/connection_health_helper");
 
 const ride = (id = "ride-one", riderId = "rider-one") => ({
-  rideId: id, riderId, status: "requested", createdAt: 1,
+  rideId: id, riderId, status: "requested", createdAt: Date.now(),
   pickup: { latitude: 0, longitude: 0, address: "Pickup" },
   dropoff: { latitude: 1, longitude: 1, address: "Dropoff" },
 });
@@ -182,6 +182,45 @@ test("grace cleanup preserves active trips and a concurrent healthy reconnect", 
 
 const { cancelRide, expireRideOffers } = require("../../lib/rides/end_ride_helper");
 const { transitionRide } = require("../../lib/rides/transition_ride_helper");
+
+test("unmatched searches expire, release the rider, and cannot be matched later", async () => {
+  await db.ref("active_rides/ride-one/createdAt").set(Date.now() - 60_001);
+  await matchDriver(ride(), matchingDb);
+  assert.equal((await state()).active_rides["ride-one"].status, "requested");
+  await expireRideOffers(offlineDb);
+  const current = await state();
+  assert.equal(current.active_rides["ride-one"].status, "expired");
+  assert.equal(current.riderState?.["rider-one"]?.activeRideId, undefined);
+  assert.equal(current.drivers.near.activeRideId, undefined);
+  assert.deepEqual(current.unrelated, { retained: true });
+  await matchDriver(ride(), matchingDb);
+  assert.equal((await state()).active_rides["ride-one"].status, "expired");
+});
+
+test("search sweep preserves fresh searches and newer rider assignments", async () => {
+  await expireRideOffers(offlineDb);
+  assert.equal((await state()).active_rides["ride-one"].status, "requested");
+  await db.ref("active_rides/ride-one/createdAt").set(Date.now() - 60_001);
+  await db.ref("riderState/rider-one/activeRideId").set("newer-ride");
+  await expireRideOffers(offlineDb);
+  assert.equal((await state()).riderState["rider-one"].activeRideId, "newer-ride");
+});
+
+test("search sweep racing matching preserves the offered assignment", async () => {
+  await Promise.all([expireRideOffers(offlineDb), matchDriver(ride(), matchingDb)]);
+  const current = await state();
+  assert.equal(current.active_rides["ride-one"].status, "offered");
+  assert.equal(current.drivers.near.activeRideId, "ride-one");
+  assert.equal(current.riderState["rider-one"].activeRideId, "ride-one");
+});
+
+test("search expiry racing cancellation leaves a terminal ride and freed slot", async () => {
+  await db.ref("active_rides/ride-one/createdAt").set(Date.now() - 60_001);
+  await Promise.all([expireRideOffers(offlineDb), cancelRide("rider-one", "ride-one", matchingDb)]);
+  const current = await state();
+  assert.ok(["expired", "cancelled"].includes(current.active_rides["ride-one"].status));
+  assert.equal(current.riderState?.["rider-one"]?.activeRideId, undefined);
+});
 
 test("only the rider can cancel; repeating cancellation preserves freed slots", async () => {
   await matchDriver(ride(), matchingDb);

@@ -66,14 +66,16 @@ class TripStatusView extends StatelessWidget {
         switch (trip.status) {
           RideStatus.cancelled => 'Ride cancelled',
           RideStatus.declined => 'Driver declined',
-          _ => 'Offer expired',
+          _ => trip.driverId == null ? 'No driver available' : 'Offer expired',
         },
         switch (trip.status) {
           RideStatus.cancelled => 'Your ride has been cancelled.',
           RideStatus.declined =>
             'The driver declined. You can request another ride.',
           _ =>
-            'The driver did not accept in time. You can request another ride.',
+            trip.driverId == null
+                ? 'No driver was available. Please try requesting another ride.'
+                : 'The driver did not accept in time. You can request another ride.',
         },
         false,
       ),

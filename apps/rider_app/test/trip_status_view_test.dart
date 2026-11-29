@@ -111,6 +111,26 @@ void main() {
     });
   }
 
+  testWidgets('unmatched expiry explains no availability and offers home', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TripStatusView(
+            state: TripManagementState.fromTrip(
+              trip(RideStatus.expired).copyWith(driverId: null),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('No driver available'), findsOneWidget);
+    expect(find.text('Back to Home'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(GoogleMap), findsNothing);
+  });
+
   testWidgets('loading does not display invented ride details', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
