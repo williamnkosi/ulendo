@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'package:ulendo_models/models/location.dart';
 import 'package:ulendo_models/models/ride_request_result.dart';
 import 'package:ulendo_models/models/rider_command.dart';
@@ -8,6 +10,9 @@ import 'package:ulendo_models/models/rider_command.dart';
 /// Live trip tracking will use database streams, not additional callables.
 /// Cancellation and ratings are deferred; completion belongs to the driver.
 abstract class TripManagementRepository extends Equatable {
+  /// Emits the initial assignment and subsequent changes; null means no ride.
+  Stream<String?> watchActiveRideId();
+
   /// Request a new trip
   Future<RideRequestResult> requestTrip({
     required Location pickup,
@@ -18,9 +23,35 @@ abstract class TripManagementRepository extends Equatable {
 /// Concrete implementation of TripManagementRepository
 class TripManagementRepositoryImpl extends TripManagementRepository {
   final FirebaseFunctions _functions;
+  final FirebaseDatabase? _database;
+  final FirebaseAuth? _auth;
 
-  TripManagementRepositoryImpl({FirebaseFunctions? functions})
-    : _functions = functions ?? FirebaseFunctions.instance;
+  TripManagementRepositoryImpl({
+    FirebaseFunctions? functions,
+    FirebaseDatabase? database,
+    FirebaseAuth? auth,
+  }) : _functions = functions ?? FirebaseFunctions.instance,
+       _database = database,
+       _auth = auth;
+
+  @override
+  Stream<String?> watchActiveRideId() async* {
+    final uid = (_auth ?? FirebaseAuth.instance).currentUser?.uid;
+    if (uid == null) throw StateError('Sign in to follow your ride');
+    yield* (_database ?? FirebaseDatabase.instance)
+        .ref('riderState/$uid/activeRideId')
+        .onValue
+        .map((event) {
+          final value = event.snapshot.value;
+          if (value == null) return null;
+          if (value is! String ||
+              !RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(value)) {
+            throw const FormatException('Invalid active ride ID');
+          }
+          return value;
+        })
+        .distinct();
+  }
 
   @override
   List<Object?> get props => [_functions];

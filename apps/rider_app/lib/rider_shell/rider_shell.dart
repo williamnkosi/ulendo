@@ -57,9 +57,9 @@ class _RiderShellState extends State<RiderShell> {
               PermissionsBloc()..add(const RequestRiderPermissionsEvent()),
         ),
         BlocProvider<TripManagementBloc>(
-          create: (context) => TripManagementBloc(
-            repository: TripManagementRepositoryImpl(),
-          ),
+          lazy: false,
+          create: (context) =>
+              TripManagementBloc(repository: TripManagementRepositoryImpl()),
         ),
       ],
       child: BlocBuilder<UserDataBloc, UserDataState>(

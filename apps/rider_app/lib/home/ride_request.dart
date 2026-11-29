@@ -217,7 +217,10 @@ class _RideRequestPageState extends State<_RideRequestForm> {
                                 ),
                               ),
                             ElevatedButton(
-                              onPressed: isLoading || request == null
+                              onPressed:
+                                  isLoading ||
+                                      state.activeRideId != null ||
+                                      request == null
                                   ? null
                                   : () {
                                       final currentRequest = _locations.request;

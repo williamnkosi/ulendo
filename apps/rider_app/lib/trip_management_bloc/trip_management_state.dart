@@ -7,38 +7,52 @@ part 'trip_management_state.freezed.dart';
 sealed class TripManagementState with _$TripManagementState {
   const TripManagementState._();
 
-  const factory TripManagementState.initial() = TripInitial;
-  const factory TripManagementState.requesting() = TripRequesting;
+  const factory TripManagementState.initial({String? activeRideId}) =
+      TripInitial;
+  const factory TripManagementState.requesting({String? activeRideId}) =
+      TripRequesting;
   const factory TripManagementState.searching({
+    String? activeRideId,
     required RideRequestResult ride,
   }) = TripSearching;
   const factory TripManagementState.accepted({
+    String? activeRideId,
     required RideRequestResult ride,
   }) = TripAccepted;
   const factory TripManagementState.enRouteToPickup({
+    String? activeRideId,
     required RideRequestResult ride,
   }) = DriverEnRouteToPickup;
   const factory TripManagementState.waitingForPickup({
+    String? activeRideId,
     required RideRequestResult ride,
   }) = WaitingForPickup;
   const factory TripManagementState.inProgress({
+    String? activeRideId,
     required RideRequestResult ride,
   }) = TripInProgress;
   const factory TripManagementState.arrivingAtDestination({
+    String? activeRideId,
     required RideRequestResult ride,
   }) = DriverArrivingAtDestination;
   const factory TripManagementState.arrivedAtDestination({
+    String? activeRideId,
     required RideRequestResult ride,
   }) = ArrivedAtDestination;
   const factory TripManagementState.completed({
+    String? activeRideId,
     required RideRequestResult ride,
   }) = TripCompleted;
-  const factory TripManagementState.rating({required RideRequestResult ride}) =
-      RatingTrip;
+  const factory TripManagementState.rating({
+    String? activeRideId,
+    required RideRequestResult ride,
+  }) = RatingTrip;
   const factory TripManagementState.cancelled({
+    String? activeRideId,
     required RideRequestResult ride,
   }) = TripCancelled;
   const factory TripManagementState.error({
+    String? activeRideId,
     required String message,
     RideRequestResult? ride,
   }) = TripError;

@@ -19,7 +19,11 @@ void main() {
   );
   late MockTrips repository;
 
-  setUp(() => repository = MockTrips());
+  setUp(() {
+    repository = MockTrips();
+    when(() => repository.watchActiveRideId())
+        .thenAnswer((_) => const Stream.empty());
+  });
 
   test('starts without an active request', () async {
     final bloc = TripManagementBloc(repository: repository);
@@ -97,5 +101,86 @@ void main() {
     await bloc.close();
     verify(() => repository.requestTrip(pickup: pickup, dropoff: dropoff))
         .called(1);
+  });
+
+  test(
+    'restores the initial pointer without inventing trip details or status',
+    () async {
+      when(() => repository.watchActiveRideId())
+          .thenAnswer((_) => Stream.value('existing-ride'));
+      final bloc = TripManagementBloc(repository: repository);
+      final state = await bloc.stream.firstWhere((s) => s.activeRideId != null);
+      expect(state.activeRideId, 'existing-ride');
+      expect(state.currentRide, isNull);
+      expect(state, isA<TripInitial>());
+      bloc.add(request);
+      await bloc.close();
+      verifyNever(
+        () => repository.requestTrip(pickup: pickup, dropoff: dropoff),
+      );
+    },
+  );
+
+  test('follows pointer changes and clears it when removed', () async {
+    final pointers = StreamController<String?>();
+    when(() => repository.watchActiveRideId())
+        .thenAnswer((_) => pointers.stream);
+    final bloc = TripManagementBloc(repository: repository);
+    for (final id in ['ride-1', 'ride-2', null]) {
+      final next = bloc.stream.firstWhere((s) => s.activeRideId == id);
+      pointers.add(id);
+      final state = await next;
+      expect(state.currentRide, isNull);
+    }
+    await bloc.close();
+    expect(pointers.hasListener, isFalse);
+    await pointers.close();
+  });
+
+  test(
+    'pointer errors are visible and retain the last known assignment',
+    () async {
+      final pointers = StreamController<String?>();
+      when(() => repository.watchActiveRideId())
+          .thenAnswer((_) => pointers.stream);
+      final bloc = TripManagementBloc(repository: repository);
+      final restored = bloc.stream.firstWhere((s) => s.activeRideId != null);
+      pointers.add('ride-1');
+      await restored;
+      final failed = bloc.stream.firstWhere((s) => s is TripError);
+      pointers.addError(StateError('Read denied'));
+      final state = await failed;
+      expect(state.activeRideId, 'ride-1');
+      expect((state as TripError).message, contains('Read denied'));
+      await bloc.close();
+      await pointers.close();
+    },
+  );
+
+  test('a late request response cannot restore a cleared assignment', () async {
+    final pointers = StreamController<String?>();
+    final entered = Completer<void>();
+    final pending = Completer<RideRequestResult>();
+    when(() => repository.watchActiveRideId())
+        .thenAnswer((_) => pointers.stream);
+    when(() => repository.requestTrip(pickup: pickup, dropoff: dropoff))
+        .thenAnswer((_) {
+          entered.complete();
+          return pending.future;
+        });
+    final bloc = TripManagementBloc(repository: repository);
+    bloc.add(request);
+    await entered.future;
+    final assigned = bloc.stream.firstWhere((s) => s.activeRideId != null);
+    pointers.add('ride-123');
+    await assigned;
+    final cleared = bloc.stream.firstWhere((s) => s is TripInitial);
+    pointers.add(null);
+    await cleared;
+    pending.complete(response);
+    await bloc.close();
+    expect(bloc.state, isA<TripInitial>());
+    expect(bloc.state.activeRideId, isNull);
+    await pointers.close();
   });
 }

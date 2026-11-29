@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:logger/logger.dart';
 import 'package:ulendo_models/models/ride_request_result.dart';
@@ -12,6 +14,7 @@ import 'trip_management_state.dart';
 class TripManagementBloc
     extends Bloc<TripManagementEvent, TripManagementState> {
   final TripManagementRepository _repository;
+  late final StreamSubscription<String?> _assignmentSubscription;
   final Logger _logger = Logger(
     printer: PrefixPrinter(
       PrettyPrinter(methodCount: 0),
@@ -26,6 +29,16 @@ class TripManagementBloc
     : _repository = repository,
       super(const TripInitial()) {
     on<RequestTripEvent>(_onRequestTrip);
+    on<ActiveRideIdChangedEvent>(_onActiveRideIdChanged);
+    on<AssignmentWatchFailedEvent>((event, emit) {
+      emit(
+        TripError(
+          message: event.message,
+          ride: state.currentRide,
+          activeRideId: state.activeRideId,
+        ),
+      );
+    });
     on<TripAcceptedEvent>(_onTripAccepted);
     on<DriverArrivingAtPickupEvent>(_onDriverArrivingAtPickup);
     on<DriverArrivedAtPickupEvent>(_onDriverArrivedAtPickup);
@@ -37,6 +50,34 @@ class TripManagementBloc
     on<UpdateDriverLocationEvent>(_onUpdateDriverLocation);
     on<UpdateEstimatedTimeEvent>(_onUpdateEstimatedTime);
     on<RateTripEvent>(_onRateTrip);
+    _assignmentSubscription = _repository.watchActiveRideId().listen(
+      (rideId) {
+        if (!isClosed) add(ActiveRideIdChangedEvent(rideId));
+      },
+      onError: (Object error) {
+        if (!isClosed) add(AssignmentWatchFailedEvent(error.toString()));
+      },
+    );
+  }
+
+  void _onActiveRideIdChanged(
+    ActiveRideIdChangedEvent event,
+    Emitter<TripManagementState> emit,
+  ) {
+    final current = state.currentRide;
+    if ((current != null && current.rideId != event.rideId) ||
+        (event.rideId == null && state.activeRideId != null)) {
+      // Clear stale trip data without guessing the new trip's status.
+      emit(TripInitial(activeRideId: event.rideId));
+    } else {
+      emit(state.copyWith(activeRideId: event.rideId));
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    await _assignmentSubscription.cancel();
+    return super.close();
   }
 
   /// Handle trip request
@@ -44,7 +85,11 @@ class TripManagementBloc
     RequestTripEvent event,
     Emitter<TripManagementState> emit,
   ) async {
-    if (state is TripRequesting || state.currentRide != null) return;
+    if (state is TripRequesting ||
+        state.currentRide != null ||
+        state.activeRideId != null) {
+      return;
+    }
     emit(const TripRequesting());
     try {
       _logger.i(
@@ -55,12 +100,22 @@ class TripManagementBloc
         dropoff: event.dropoff,
       );
       if (emit.isDone) return;
-      emit(TripSearching(ride: ride));
+      if (state is! TripRequesting) return;
+      if (state.activeRideId != null && state.activeRideId != ride.rideId) {
+        return;
+      }
+      emit(TripSearching(ride: ride, activeRideId: state.activeRideId));
       _logger.i('Trip requested successfully: ${ride.rideId}');
     } catch (e) {
       _logger.e('Error requesting trip', error: e);
       if (emit.isDone) return;
-      emit(TripError(message: e.toString(), ride: state.currentRide));
+      emit(
+        TripError(
+          message: e.toString(),
+          ride: state.currentRide,
+          activeRideId: state.activeRideId,
+        ),
+      );
     }
   }
 
@@ -75,6 +130,7 @@ class TripManagementBloc
       if (ride == null) return;
       emit(
         TripAccepted(
+          activeRideId: state.activeRideId,
           ride: RideRequestResult(
             rideId: ride.rideId,
             status: RideStatus.accepted,
@@ -83,7 +139,13 @@ class TripManagementBloc
       );
     } catch (e) {
       _logger.e('Error handling trip acceptance', error: e);
-      emit(TripError(message: e.toString(), ride: state.currentRide));
+      emit(
+        TripError(
+          message: e.toString(),
+          ride: state.currentRide,
+          activeRideId: state.activeRideId,
+        ),
+      );
     }
   }
 
@@ -98,6 +160,7 @@ class TripManagementBloc
       if (ride == null) return;
       emit(
         DriverEnRouteToPickup(
+          activeRideId: state.activeRideId,
           ride: RideRequestResult(
             rideId: ride.rideId,
             status: RideStatus.accepted,
@@ -106,7 +169,13 @@ class TripManagementBloc
       );
     } catch (e) {
       _logger.e('Error handling driver arriving at pickup', error: e);
-      emit(TripError(message: e.toString(), ride: state.currentRide));
+      emit(
+        TripError(
+          message: e.toString(),
+          ride: state.currentRide,
+          activeRideId: state.activeRideId,
+        ),
+      );
     }
   }
 
@@ -121,6 +190,7 @@ class TripManagementBloc
       if (ride == null) return;
       emit(
         WaitingForPickup(
+          activeRideId: state.activeRideId,
           ride: RideRequestResult(
             rideId: ride.rideId,
             status: RideStatus.arrived,
@@ -129,7 +199,13 @@ class TripManagementBloc
       );
     } catch (e) {
       _logger.e('Error handling driver arrived at pickup', error: e);
-      emit(TripError(message: e.toString(), ride: state.currentRide));
+      emit(
+        TripError(
+          message: e.toString(),
+          ride: state.currentRide,
+          activeRideId: state.activeRideId,
+        ),
+      );
     }
   }
 
@@ -144,6 +220,7 @@ class TripManagementBloc
       if (ride == null) return;
       emit(
         TripInProgress(
+          activeRideId: state.activeRideId,
           ride: RideRequestResult(
             rideId: ride.rideId,
             status: RideStatus.inProgress,
@@ -152,7 +229,13 @@ class TripManagementBloc
       );
     } catch (e) {
       _logger.e('Error handling passenger picked up', error: e);
-      emit(TripError(message: e.toString(), ride: state.currentRide));
+      emit(
+        TripError(
+          message: e.toString(),
+          ride: state.currentRide,
+          activeRideId: state.activeRideId,
+        ),
+      );
     }
   }
 
@@ -167,6 +250,7 @@ class TripManagementBloc
       if (ride == null) return;
       emit(
         DriverArrivingAtDestination(
+          activeRideId: state.activeRideId,
           ride: RideRequestResult(
             rideId: ride.rideId,
             status: RideStatus.inProgress,
@@ -175,7 +259,13 @@ class TripManagementBloc
       );
     } catch (e) {
       _logger.e('Error handling driver arriving at destination', error: e);
-      emit(TripError(message: e.toString(), ride: state.currentRide));
+      emit(
+        TripError(
+          message: e.toString(),
+          ride: state.currentRide,
+          activeRideId: state.activeRideId,
+        ),
+      );
     }
   }
 
@@ -190,6 +280,7 @@ class TripManagementBloc
       if (ride == null) return;
       emit(
         ArrivedAtDestination(
+          activeRideId: state.activeRideId,
           ride: RideRequestResult(
             rideId: ride.rideId,
             status: RideStatus.inProgress,
@@ -198,7 +289,13 @@ class TripManagementBloc
       );
     } catch (e) {
       _logger.e('Error handling driver arrived at destination', error: e);
-      emit(TripError(message: e.toString(), ride: state.currentRide));
+      emit(
+        TripError(
+          message: e.toString(),
+          ride: state.currentRide,
+          activeRideId: state.activeRideId,
+        ),
+      );
     }
   }
 
@@ -213,6 +310,7 @@ class TripManagementBloc
       if (ride == null) return;
       emit(
         RatingTrip(
+          activeRideId: state.activeRideId,
           ride: RideRequestResult(
             rideId: ride.rideId,
             status: RideStatus.completed,
@@ -221,7 +319,13 @@ class TripManagementBloc
       );
     } catch (e) {
       _logger.e('Error completing trip', error: e);
-      emit(TripError(message: e.toString(), ride: state.currentRide));
+      emit(
+        TripError(
+          message: e.toString(),
+          ride: state.currentRide,
+          activeRideId: state.activeRideId,
+        ),
+      );
     }
   }
 
@@ -234,10 +338,16 @@ class TripManagementBloc
       _logger.i('Trip cancelled');
       final ride = state.currentRide;
       if (ride == null) return;
-      emit(TripCancelled(ride: ride));
+      emit(TripCancelled(ride: ride, activeRideId: state.activeRideId));
     } catch (e) {
       _logger.e('Error cancelling trip', error: e);
-      emit(TripError(message: e.toString(), ride: state.currentRide));
+      emit(
+        TripError(
+          message: e.toString(),
+          ride: state.currentRide,
+          activeRideId: state.activeRideId,
+        ),
+      );
     }
   }
 
@@ -278,6 +388,7 @@ class TripManagementBloc
       if (ride == null) return;
       emit(
         TripCompleted(
+          activeRideId: state.activeRideId,
           ride: RideRequestResult(
             rideId: ride.rideId,
             status: RideStatus.completed,
@@ -286,7 +397,13 @@ class TripManagementBloc
       );
     } catch (e) {
       _logger.e('Error rating trip', error: e);
-      emit(TripError(message: e.toString(), ride: state.currentRide));
+      emit(
+        TripError(
+          message: e.toString(),
+          ride: state.currentRide,
+          activeRideId: state.activeRideId,
+        ),
+      );
     }
   }
 }
