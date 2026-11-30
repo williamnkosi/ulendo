@@ -323,7 +323,10 @@ class RideManagementBloc
           return;
         }
       } else {
-        if (previous != null) {
+        // A cleared offer assignment is sufficient to release this driver.
+        // Matching may already have removed their access to the ride while
+        // continuing the rider's search. Do not require its terminal record.
+        if (previous != null && previous.status != RideStatus.offered) {
           emit(const Synchronizing());
           try {
             final ended =
