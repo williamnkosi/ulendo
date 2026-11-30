@@ -28,7 +28,7 @@ test("Auth initialization creates defaults once and preserves approved or edited
     const account = { uid: "driver", email: "synthetic@example.test" };
     await onUserCreatedFunction.run(account);
     assert.deepEqual(saved.role, []);
-    assert.equal(saved.driverApprovalStatus, "pending");
+    assert.equal(saved.driverApprovalStatus, undefined);
     saved = { ...saved, firstName: "Edited", role: ["driver"], driverApprovalStatus: "approved" };
     const approved = structuredClone(saved);
     await onUserCreatedFunction.run(account);

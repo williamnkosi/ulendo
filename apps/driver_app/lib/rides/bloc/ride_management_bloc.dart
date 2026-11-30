@@ -30,6 +30,7 @@ class RideManagementBloc
     required RideManagementService rideManagementService,
     DriverSessionRepository? sessionRepository,
     DriverPresenceService? presenceService,
+    this.canGoOnline,
   }) : _location = locationService,
        _polylines = polylineService,
        _commands = rideManagementService,
@@ -140,6 +141,7 @@ class RideManagementBloc
 
   /// Tracking health does not replace the confirmed ride phase.
   final trackingWarning = ValueNotifier<String?>(null);
+  final Future<bool> Function()? canGoOnline;
   void _showTrackingIssue(Object error) {
     if (isClosed) return;
     trackingWarning.value = error is LocationServiceException
@@ -525,6 +527,9 @@ class RideManagementBloc
     final revision = _revision;
     try {
       if (online) {
+        if (canGoOnline != null && !await canGoOnline!()) {
+          throw StateError('Permissions and notifications are not ready.');
+        }
         _completed = null;
         await _startTracking();
         if (revision != _revision || isClosed) return;

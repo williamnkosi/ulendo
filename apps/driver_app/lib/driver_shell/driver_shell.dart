@@ -15,6 +15,11 @@ import 'package:driver_app/services/ride_management_service.dart';
 import 'package:ulendo_core/permissions/permissions_bloc.dart';
 import 'package:ulendo_core/messaging/fcm_service.dart';
 
+import '../account/driver_permission_setup.dart';
+import '../home/widgets/driver_readiness_panel.dart';
+import '../home/driver_gps_cubit.dart';
+import '../services/driver_gps_repository.dart';
+
 final _logger = Logger(
   printer: PrefixPrinter(
     PrettyPrinter(methodCount: 0),
@@ -27,23 +32,40 @@ final _logger = Logger(
 
 /// The root navigation shell that provides bottom tab navigation.
 class DriverShell extends StatefulWidget {
-  const DriverShell({super.key});
+  const DriverShell({super.key, this.enrolled = true});
+  final bool enrolled;
 
   @override
-  State<DriverShell> createState() {
-    _logger.d('DriverShell.createState() called');
-    return _DriverShellState();
-  }
+  State<DriverShell> createState() => _DriverShellState();
 }
 
-class _DriverShellState extends State<DriverShell> {
+class _DriverShellState extends State<DriverShell> with WidgetsBindingObserver {
   int _selectedIndex = 0;
   MaterialPageRoute<void>? _offerRoute;
   late NotificationHubBloc _notificationHubBloc;
+  bool _alertsStarted = false;
+  late final DriverGpsCubit _gps;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _gps.refresh();
+  }
+
+  void _startAlerts(PermissionsState state) {
+    if (_alertsStarted || !driverAlertsGranted(state)) return;
+    _alertsStarted = true;
+    _notificationHubBloc.add(
+      InitializeNotificationHubEvent(
+        driverId: FirebaseAuth.instance.currentUser?.uid ?? '',
+      ),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
+    _gps = DriverGpsCubit(DriverGpsRepository())..start();
+    WidgetsBinding.instance.addObserver(this);
     _logger.d('_DriverShellState.initState() called');
     // Create the bloc ONCE in initState, not in build()
     final userId = FirebaseAuth.instance.currentUser?.uid;
@@ -51,14 +73,14 @@ class _DriverShellState extends State<DriverShell> {
     _notificationHubBloc = NotificationHubBloc(
       fcmService: context.read<FCMService>(),
     );
-    _logger.d('Adding InitializeNotificationHubEvent');
-    _notificationHubBloc.add(
-      InitializeNotificationHubEvent(driverId: userId ?? ''),
-    );
+    _logger.d('Checking permission before initializing notifications');
+    _startAlerts(context.read<PermissionsBloc>().state);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _gps.close();
     _logger.d('Disposing NotificationHubBloc');
     _notificationHubBloc.close();
     super.dispose();
@@ -80,13 +102,7 @@ class _DriverShellState extends State<DriverShell> {
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
-        BlocProvider<PermissionsBloc>(
-          create: (context) {
-            _logger.d('Creating PermissionsBloc');
-            return PermissionsBloc()
-              ..add(const RequestDriverPermissionsEvent());
-          },
-        ),
+        BlocProvider<DriverGpsCubit>.value(value: _gps),
         BlocProvider<NotificationHubBloc>.value(value: _notificationHubBloc),
         BlocProvider<RideManagementBloc>(
           create: (context) {
@@ -95,60 +111,103 @@ class _DriverShellState extends State<DriverShell> {
               locationService: LocationService(),
               polylineService: PolylineService(),
               rideManagementService: context.read<RideManagementService>(),
+              canGoOnline: () async {
+                await _gps.refresh();
+                return widget.enrolled &&
+                    _gps.state is DriverGpsAvailable &&
+                    driverAccessGranted(
+                      context.read<PermissionsBloc>().state,
+                    ) &&
+                    driverAlertsConnected(_notificationHubBloc.state);
+              },
             );
           },
         ),
       ],
-      child: BlocListener<RideManagementBloc, RideManagementState>(
-        listener: (context, state) {
-          if (state is! RideOffered) {
-            final route = _offerRoute;
-            _offerRoute = null;
-            if (route != null && route.isActive) {
-              Navigator.of(context).removeRoute(route);
-            }
-            return;
-          }
-          if (_offerRoute != null) return;
-          final bloc = context.read<RideManagementBloc>();
-          final route = MaterialPageRoute<void>(
-            builder: (_) => MultiBlocProvider(
-              providers: [
-                BlocProvider<RideManagementBloc>.value(value: bloc),
-                BlocProvider<PermissionsBloc>.value(
-                  value: context.read<PermissionsBloc>(),
-                ),
-              ],
-              child: const RideDetailsPage(),
-            ),
-          );
-          _offerRoute = route;
-          Navigator.of(context).push(route).whenComplete(() {
-            if (identical(_offerRoute, route)) _offerRoute = null;
-          });
-        },
-        child: Scaffold(
-          body: Column(
-            children: [
-              const DriverRecoveryPanel(),
-              Expanded(child: _generatePage()),
-            ],
-          ),
-          bottomNavigationBar: BottomNavigationBar(
-            currentIndex: _selectedIndex,
-            onTap: (value) => setState(() => _selectedIndex = value),
-            items: const [
-              BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.attach_money),
-                label: 'Earnings',
+      child: BlocListener<PermissionsBloc, PermissionsState>(
+        listener: (_, state) => _startAlerts(state),
+        child: BlocBuilder<PermissionsBloc, PermissionsState>(
+          builder: (context, permissions) =>
+              BlocBuilder<NotificationHubBloc, NotificationHubState>(
+                builder: (context, alerts) =>
+                    BlocBuilder<DriverGpsCubit, DriverGpsState>(
+                      builder: (context, gps) => DriverOnlineReadiness(
+                        driverId: FirebaseAuth.instance.currentUser?.uid ?? '',
+                        allowed:
+                            widget.enrolled &&
+                            gps is DriverGpsAvailable &&
+                            driverAccessGranted(permissions) &&
+                            driverAlertsConnected(alerts),
+                        enrolled: widget.enrolled,
+                        child:
+                            BlocListener<
+                              RideManagementBloc,
+                              RideManagementState
+                            >(
+                              listener: (context, state) {
+                                if (state is! RideOffered) {
+                                  final route = _offerRoute;
+                                  _offerRoute = null;
+                                  if (route != null && route.isActive) {
+                                    Navigator.of(context).removeRoute(route);
+                                  }
+                                  return;
+                                }
+                                if (_offerRoute != null) return;
+                                final bloc = context.read<RideManagementBloc>();
+                                final route = MaterialPageRoute<void>(
+                                  builder: (_) => MultiBlocProvider(
+                                    providers: [
+                                      BlocProvider<RideManagementBloc>.value(
+                                        value: bloc,
+                                      ),
+                                      BlocProvider<PermissionsBloc>.value(
+                                        value: context.read<PermissionsBloc>(),
+                                      ),
+                                    ],
+                                    child: const RideDetailsPage(),
+                                  ),
+                                );
+                                _offerRoute = route;
+                                Navigator.of(context)
+                                    .push(route)
+                                    .whenComplete(() {
+                                      if (identical(_offerRoute, route)) {
+                                        _offerRoute = null;
+                                      }
+                                    });
+                              },
+                              child: Scaffold(
+                                body: Column(
+                                  children: [
+                                    const DriverRecoveryPanel(),
+                                    Expanded(child: _generatePage()),
+                                  ],
+                                ),
+                                bottomNavigationBar: BottomNavigationBar(
+                                  currentIndex: _selectedIndex,
+                                  onTap: (value) =>
+                                      setState(() => _selectedIndex = value),
+                                  items: const [
+                                    BottomNavigationBarItem(
+                                      icon: Icon(Icons.home),
+                                      label: 'Home',
+                                    ),
+                                    BottomNavigationBarItem(
+                                      icon: Icon(Icons.attach_money),
+                                      label: 'Earnings',
+                                    ),
+                                    BottomNavigationBarItem(
+                                      icon: Icon(Icons.account_circle),
+                                      label: 'Account',
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                      ),
+                    ),
               ),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.account_circle),
-                label: 'Account',
-              ),
-            ],
-          ),
         ),
       ),
     );

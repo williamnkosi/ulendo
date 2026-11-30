@@ -112,3 +112,4 @@ service-account*.json
 # Isolated backend test caches and logs
 /.cache/backend-tests/
 /.artifacts/backend-tests/
+/.artifacts/auth-registration/

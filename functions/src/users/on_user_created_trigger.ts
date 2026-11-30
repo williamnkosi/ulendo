@@ -29,7 +29,6 @@ export const onUserCreatedFunction = functions.auth
         lastName: "",
         phoneNumber: "",
         role: [],
-        driverApprovalStatus: "pending",
         profileImageUrl: "https://placehold.net/600x600.png",
         createdAt: now,
         updatedAt: now,

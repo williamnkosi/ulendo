@@ -84,9 +84,22 @@ checks do not establish launch readiness or locked-screen tracking reliability.
 
 ## Deferred driver onboarding work
 
-- [ ] **Show driver approval requirements during signup.**
+- [ ] **Driver email verification — deferred until after MVP.**
+  Send an email verification link after account creation and let the driver
+  return to the app to refresh verification status. Include resend and
+  change-email options, with clear handling for expired or invalid links.
+  Email verification is not an MVP signup or launch requirement. Decide when
+  verification should gate access before implementing enforcement.
+
+- [ ] **Manual driver review and approval — deferred until after MVP.**
+  MVP policy: automatically approve drivers through `registerDriverFunction`
+  after reviewed registration details are submitted, updating both Firestore
+  profile metadata and RTDB driver authority. No admin review or pending-approval
+  wait is required for
+  ordinary MVP enrollment. Explicit access revocations remain enforced.
+
   Current policy grants approval and the driver role automatically on driver
-  signup. If manual review is introduced later, a driver signing up must be told
+  registration submission. If manual review is introduced later, a driver must be told
   what approval requires before going online or receiving rides. Present the requirements, steps to complete them, and how
   to submit information or contact the reviewing operator. Agree on the exact
   identity, vehicle, and document requirements before implementation; this item

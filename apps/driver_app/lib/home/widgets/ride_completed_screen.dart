@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import 'driver_readiness_panel.dart';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:logger/logger.dart';
 import 'package:driver_app/rides/bloc/ride_management_bloc.dart';
@@ -125,7 +128,10 @@ class _RideCompletedScreenState extends State<RideCompletedScreen>
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
-                        onPressed: () => _goOnline(context),
+                        onPressed:
+                            DriverOnlineReadiness.of(context)?.allowed == true
+                            ? () => _goOnline(context)
+                            : null,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.green,
                           padding: const EdgeInsets.symmetric(vertical: 16),
