@@ -629,6 +629,29 @@ void main() {
     },
   );
 
+  test(
+    'go-online after completion resolves without another snapshot',
+    () async {
+      when(() => repository.getCompletedTrip(any()))
+          .thenAnswer((_) async => trip(RideStatus.completed));
+      await publish(trip(RideStatus.inProgress));
+      await publish(null, status: DriverStatus.available);
+      expect(bloc.state, isA<RideCompleted>());
+
+      final command = Completer<void>();
+      when(() => commands.goOnline()).thenAnswer((_) => command.future);
+      bloc.add(const GoOnlineEvent());
+      await flush();
+      expect(bloc.state, isA<AvailabilityChanging>());
+
+      command.complete();
+      await flush();
+      expect(bloc.state, isA<Online>());
+      expect(bloc.canChangeAvailability, isTrue);
+      verify(() => commands.goOnline()).called(1);
+    },
+  );
+
   test('going offline stays loading after acknowledgement until the snapshot arrives', () async {
     await publish(null, status: DriverStatus.available);
     bloc.add(const GoOfflineEvent());

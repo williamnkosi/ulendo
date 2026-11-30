@@ -537,9 +537,19 @@ class RideManagementBloc
           throw StateError('No GPS location available');
         }
         await _commands.goOnline();
-        if (revision == _revision && !emit.isDone) _render(emit);
       } else {
         await _commands.goOffline();
+      }
+      if (revision == _revision && !emit.isDone) {
+        // Completion can already leave the driver available. An idempotent
+        // command may produce no new snapshot, so reuse the confirmed session.
+        final target = online ? DriverStatus.available : DriverStatus.offline;
+        if (_synchronized &&
+            _session?.rideId == null &&
+            _session?.availability == target) {
+          _availabilityTarget = null;
+        }
+        _render(emit);
       }
       // The stream, rather than the acknowledgement, updates lifecycle state.
     } catch (error) {
