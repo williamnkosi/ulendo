@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:ulendo_core/auth/auth_repository.dart';
 import 'package:ulendo_core/messaging/fcm_service.dart';
 
@@ -57,12 +58,29 @@ class DriverAuthRepository extends AuthRepository {
     _signupReady = signup;
     try {
       final credential = await authenticate();
-      await (_functions ?? FirebaseFunctions.instance)
-          .httpsCallable('registerDriverFunction')
-          .call<void>();
+      debugPrint('[DriverAuth] Calling registerDriverFunction');
+      try {
+        await (_functions ?? FirebaseFunctions.instance)
+            .httpsCallable('registerDriverFunction')
+            .call<void>();
+        debugPrint('[DriverAuth] Driver enrollment succeeded');
+      } on FirebaseFunctionsException catch (error) {
+        debugPrint(
+          '[DriverAuth] Driver enrollment failed: '
+          'code=${error.code}, message=${error.message}',
+        );
+        rethrow;
+      } catch (error) {
+        debugPrint(
+          '[DriverAuth] Driver enrollment failed: '
+          'unexpected error type=${error.runtimeType}',
+        );
+        rethrow;
+      }
       return credential;
     } catch (_) {
       // A failed enrollment must not enter the app as an approved driver.
+      debugPrint('[DriverAuth] Authentication/setup failed; signing out');
       await super.signOut();
       rethrow;
     } finally {

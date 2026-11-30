@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:form_validator/form_validator.dart';
+import 'package:go_router/go_router.dart';
 import 'package:ulendo_core/ulendo_core.dart';
 
 class DriverLoginPage extends StatefulWidget {
-  const DriverLoginPage({super.key});
+  const DriverLoginPage({super.key, this.isSignUp = false});
+
+  final bool isSignUp;
 
   @override
   State<DriverLoginPage> createState() => _DriverLoginPageState();
@@ -68,6 +71,10 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
         }
       },
       child: Scaffold(
+        appBar: AppBar(
+          leading: BackButton(onPressed: () => context.go('/welcome')),
+          title: Text(widget.isSignUp ? 'Create driver account' : 'Sign in'),
+        ),
         body: DecoratedBox(
           decoration: const BoxDecoration(
             gradient: LinearGradient(
@@ -118,7 +125,9 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
-                                  'Sign in to your driver account',
+                                  widget.isSignUp
+                                      ? 'Create your driver account'
+                                      : 'Sign in to your driver account',
                                   textAlign: TextAlign.center,
                                   style: Theme.of(context).textTheme.bodyLarge,
                                 ),
@@ -140,7 +149,13 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                   obscureText: true,
                                   enabled: !isLoading,
                                   textInputAction: TextInputAction.done,
-                                  onFieldSubmitted: (_) => _requestSignIn(),
+                                  onFieldSubmitted: (_) {
+                                    if (!isLoading) {
+                                      widget.isSignUp
+                                          ? _requestSignUp()
+                                          : _requestSignIn();
+                                    }
+                                  },
                                   decoration: const InputDecoration(
                                     labelText: 'Password',
                                     hintText: 'Enter your password',
@@ -149,15 +164,33 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                 ),
                                 const SizedBox(height: 24),
                                 ElevatedButton(
-                                  onPressed: isLoading ? null : _requestSignIn,
+                                  onPressed: isLoading
+                                      ? null
+                                      : widget.isSignUp
+                                      ? _requestSignUp
+                                      : _requestSignIn,
                                   child: Text(
-                                    isLoading ? 'Please wait...' : 'Login',
+                                    isLoading
+                                        ? 'Please wait...'
+                                        : widget.isSignUp
+                                        ? 'Create driver account'
+                                        : 'Sign in',
                                   ),
                                 ),
                                 const SizedBox(height: 12),
                                 OutlinedButton(
-                                  onPressed: isLoading ? null : _requestSignUp,
-                                  child: const Text('Sign Up'),
+                                  onPressed: isLoading
+                                      ? null
+                                      : () => context.go(
+                                          widget.isSignUp
+                                              ? '/sign-in'
+                                              : '/sign-up',
+                                        ),
+                                  child: Text(
+                                    widget.isSignUp
+                                        ? 'Already have an account? Sign in'
+                                        : 'Create driver account',
+                                  ),
                                 ),
                               ],
                             );
