@@ -1,4 +1,6 @@
 export { onUserCreatedFunction } from "./users/on_user_created_trigger";
+export { completeRiderProfileFunction }
+  from "./users/complete_rider_profile_callable";
 export { registerDriverFunction, getDriverEnrollmentFunction,
   saveDriverEnrollmentDraftFunction } from "./users/register_driver_callable";
 export { finishRideCompletionFunction } from "./rides/completion_helper";
