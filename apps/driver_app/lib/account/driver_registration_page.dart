@@ -33,6 +33,36 @@ class DriverRegistrationPage extends StatelessWidget {
     child: BlocBuilder<DriverRegistrationCubit, DriverRegistrationState>(
       builder: (context, state) => switch (state) {
         RegistrationReady() => const DriverShell(),
+        RegistrationConfirmed() => Scaffold(
+          appBar: AppBar(
+            title: const Text('Registration complete'),
+            actions: const [_SignOut()],
+          ),
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.check_circle_outline,
+                    size: 64,
+                    color: Colors.green,
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('Your driver account is ready.'),
+                  const SizedBox(height: 24),
+                  ElevatedButton(
+                    onPressed: () => context
+                        .read<DriverRegistrationCubit>()
+                        .continueToHome(),
+                    child: const Text('Continue to Home'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
         RegistrationLoading() => const Scaffold(
           body: Center(child: CircularProgressIndicator()),
         ),
@@ -58,6 +88,7 @@ class DriverRegistrationPage extends StatelessWidget {
           ),
         ),
         RegistrationEditing() ||
+        RegistrationFailure() ||
         RegistrationSubmitting() => _RegistrationForm(state: state),
       },
     ),
@@ -105,6 +136,7 @@ class _RegistrationFormState extends State<_RegistrationForm> {
     super.initState();
     final fields = switch (widget.state) {
       RegistrationEditing(:final fields) ||
+      RegistrationFailure(:final fields) ||
       RegistrationSubmitting(:final fields) => fields,
       _ => <String, String>{},
     };
@@ -226,6 +258,29 @@ class _RegistrationFormState extends State<_RegistrationForm> {
                         ),
                       ),
                     ),
+                  if (state is RegistrationFailure)
+                    Semantics(
+                      liveRegion: true,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Registration not confirmed',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            state.message,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                          const Text(
+                            'Your details are still here. Retry or sign out and return later.',
+                          ),
+                        ],
+                      ),
+                    ),
                   if (state is RegistrationEditing && state.draftSaved)
                     const Text('Progress saved to your account.'),
                   const SizedBox(height: 16),
@@ -245,8 +300,8 @@ class _RegistrationFormState extends State<_RegistrationForm> {
                       saving
                           ? 'Finishing registration…'
                           : step == 2
-                          ? state is RegistrationEditing && state.error != null
-                                ? 'Retry registration'
+                          ? state is RegistrationFailure
+                                ? 'Retry'
                                 : 'Confirm and finish registration'
                           : 'Continue',
                     ),

@@ -20,6 +20,11 @@ sealed class DriverRegistrationState with _$DriverRegistrationState {
   }) = RegistrationEditing;
   const factory DriverRegistrationState.submitting(Map<String, String> fields) =
       RegistrationSubmitting;
+  const factory DriverRegistrationState.failure(
+    Map<String, String> fields,
+    String message,
+  ) = RegistrationFailure;
+  const factory DriverRegistrationState.confirmed() = RegistrationConfirmed;
   const factory DriverRegistrationState.ready() = RegistrationReady;
 }
 
@@ -70,6 +75,9 @@ class DriverRegistrationCubit extends Cubit<DriverRegistrationState> {
   }
 
   Future<void> load() async {
+    if (state is RegistrationSubmitting || state is RegistrationConfirmed) {
+      return;
+    }
     emit(const RegistrationLoading());
     try {
       final data = await _repository.load();
@@ -85,7 +93,7 @@ class DriverRegistrationCubit extends Cubit<DriverRegistrationState> {
   }
 
   void change(Map<String, String> fields, int step) {
-    if (state is! RegistrationEditing) return;
+    if (state is! RegistrationEditing && state is! RegistrationFailure) return;
     final revision = ++_revision;
     final snapshot = Map<String, String>.unmodifiable(fields);
     emit(RegistrationEditing(snapshot, step));
@@ -118,30 +126,39 @@ class DriverRegistrationCubit extends Cubit<DriverRegistrationState> {
 
   Future<void> submit() async {
     final current = state;
-    if (current is! RegistrationEditing) return;
+    final fields = switch (current) {
+      RegistrationEditing(:final fields) ||
+      RegistrationFailure(:final fields) => fields,
+      _ => null,
+    };
+    if (fields == null) return;
     for (final key in labels.keys) {
-      if (validate(key, current.fields[key] ?? '') != null) {
-        emit(current.copyWith(error: 'Check ${labels[key]}.'));
+      if (validate(key, fields[key] ?? '') != null) {
+        emit(RegistrationEditing(fields, 2, error: 'Check ${labels[key]}.'));
         return;
       }
     }
     _timer?.cancel();
     _revision++;
-    emit(RegistrationSubmitting(current.fields));
+    emit(RegistrationSubmitting(fields));
     try {
       await _writes;
       await _repository.submit({
-        for (final entry in current.fields.entries)
-          entry.key: entry.value.trim(),
+        for (final entry in fields.entries) entry.key: entry.value.trim(),
       });
-      if (!isClosed) emit(const RegistrationReady());
+      if (isClosed) return;
+      // Recheck server readiness: a callable reply alone is not the Home gate.
+      final confirmation = await _repository.load();
+      if (!confirmation.enrolled) {
+        throw StateError('Enrollment is not yet confirmed');
+      }
+      if (!isClosed) emit(const RegistrationConfirmed());
     } catch (error) {
       if (!isClosed) {
         emit(
-          RegistrationEditing(
-            current.fields,
-            2,
-            error: error is FirebaseFunctionsException
+          RegistrationFailure(
+            fields,
+            error is FirebaseFunctionsException
                 ? error.message ??
                       'Unable to finish registration. Please retry.'
                 : 'Unable to finish registration. Your entries are still here. Please retry.',
@@ -151,15 +168,24 @@ class DriverRegistrationCubit extends Cubit<DriverRegistrationState> {
     }
   }
 
+  void continueToHome() {
+    if (state is RegistrationConfirmed) emit(const RegistrationReady());
+  }
+
   @override
   Future<void> close() async {
     if (isClosed) return;
     _timer?.cancel();
     final current = state;
-    if (current is RegistrationEditing) {
+    final draft = switch (current) {
+      RegistrationEditing(:final fields, :final step) => (fields, step),
+      RegistrationFailure(:final fields) => (fields, 2),
+      _ => null,
+    };
+    if (draft != null) {
       try {
         await _writes;
-        await _repository.saveDraft(current.fields, current.step);
+        await _repository.saveDraft(draft.$1, draft.$2);
       } catch (_) {
         /* Already surfaced during editing. */
       }
