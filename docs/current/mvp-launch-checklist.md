@@ -6,6 +6,24 @@ checks do not establish launch readiness or locked-screen tracking reliability.
 
 ## Open launch items
 
+- [ ] **Deploy and verify backend ride recovery and matching changes.**
+  Implemented locally: atomic rider reservation, same-route active-request
+  retries, durable completion work with trigger/scheduled recovery, owner-only
+  raw driver locations, a 5 km pickup radius, and retrying searches with at most
+  three distinct offers over 120 seconds. A decline or expired offer resumes
+  searching until the bound is reached. Deploy the new matching/completion
+  triggers and updated scheduled sweep along with the rules. Confirm actual
+  trigger delivery, scheduler operation, recovery alerts, and both app flows.
+  Monitor recovery backlog age; repeated failures need operator attention.
+
+- [ ] **Define scaling, retention, and delayed-request retry policy.**
+  Root-level assignment/recovery transactions still contend with unrelated
+  writes. Measure pilot load and choose a smaller shared state boundary before
+  scaling; do not infer capacity from correctness tests. Terminal RTDB records
+  are retained, so agree on retention and archival before automated deletion.
+  Active requests are deduplicated, but retries after a trip has ended need a
+  durable client request-ID contract to distinguish them from a new request.
+
 - [ ] **Remove placeholder fare, distance, duration, and earnings figures.**
   The driver offer currently displays `8.2 km`, `15 mins`, and `KES 450` in
   [ride_details_page.dart](../../apps/driver_app/lib/rides/ride_details_page.dart).
