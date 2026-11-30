@@ -186,7 +186,21 @@ test("unrelated users cannot read or write a live ride", async () => {
   await denied(get(ride));
   await denied(set(ride, { rideId: "legacy-synthetic", userId: "rider-owner",
     status: "pending", pickup: { lat: 0, lng: 0 }, dropoff: { lat: 1, lng: 1 } }));
-  await assertSucceeds(get(ref(db, "drivers/" + owner + "/location")));
+  await denied(get(ref(db, "drivers/" + owner + "/location")));
+});
+
+test("completion work is server-only even for ride participants", async () => {
+  await env.withSecurityRulesDisabled(async (admin) => {
+    await set(ref(admin.database(), "ride_completions/legacy-synthetic"), {
+      riderId: "rider-owner", driverId: owner, completedAt: 100,
+    });
+  });
+  for (const uid of [null, "unrelated", "rider-owner", owner]) {
+    const target = ref(ctx(uid).database(), "ride_completions/legacy-synthetic");
+    await denied(get(target));
+    await denied(set(target, { completedAt: 200 }));
+    await denied(remove(target));
+  }
 });
 
 test("rider can read their pointer but cannot change it or list other riders", async () => {

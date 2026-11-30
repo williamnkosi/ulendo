@@ -1,6 +1,11 @@
 {
   /* Visit https://firebase.google.com/docs/database/security to learn more about security rules. */
   "rules": {
+    "ride_completions": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": ["completedAt"]
+    },
     "driver_approvals": {
       ".read": false,
       ".write": false
@@ -69,7 +74,7 @@
         },
         "location": {
           // Allow drivers to continuously update their location
-          ".read": "auth != null",
+          ".read": "auth != null && auth.uid === $driverId",
           ".write": "auth != null && auth.uid === $driverId",
           ".validate": "newData.hasChildren(['latitude', 'longitude', 'updatedAt']) && newData.child('latitude').isNumber() && newData.child('latitude').val() >= -90 && newData.child('latitude').val() <= 90 && newData.child('longitude').isNumber() && newData.child('longitude').val() >= -180 && newData.child('longitude').val() <= 180 && newData.child('updatedAt').isNumber()"
         }
