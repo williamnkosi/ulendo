@@ -17,6 +17,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  bool _hidePassword = true;
   final _emailValidator = ValidationBuilder()
       .required('Email is required')
       .email('Enter a valid email')
@@ -34,6 +35,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
   }
 
   void _requestSignIn() {
+    if (context.read<AuthBloc>().state is AuthLoading) return;
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
     }
@@ -47,6 +49,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
   }
 
   void _requestSignUp() {
+    if (context.read<AuthBloc>().state is AuthLoading) return;
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
     }
@@ -135,18 +138,29 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                 TextFormField(
                                   controller: _emailController,
                                   keyboardType: TextInputType.emailAddress,
+                                  autofillHints: const [AutofillHints.email],
+                                  autocorrect: false,
+                                  enableSuggestions: false,
                                   enabled: !isLoading,
                                   textInputAction: TextInputAction.next,
                                   decoration: const InputDecoration(
                                     labelText: 'Email',
                                     hintText: 'you@example.com',
                                   ),
-                                  validator: _emailValidator,
+                                  validator: (value) =>
+                                      _emailValidator(value?.trim()),
                                 ),
                                 const SizedBox(height: 16),
                                 TextFormField(
                                   controller: _passwordController,
-                                  obscureText: true,
+                                  obscureText: _hidePassword,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
+                                  autofillHints: [
+                                    widget.isSignUp
+                                        ? AutofillHints.newPassword
+                                        : AutofillHints.password,
+                                  ],
                                   enabled: !isLoading,
                                   textInputAction: TextInputAction.done,
                                   onFieldSubmitted: (_) {
@@ -156,11 +170,37 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                           : _requestSignIn();
                                     }
                                   },
-                                  decoration: const InputDecoration(
+                                  decoration: InputDecoration(
                                     labelText: 'Password',
-                                    hintText: 'Enter your password',
+                                    hintText: widget.isSignUp
+                                        ? 'Choose a password'
+                                        : 'Enter your password',
+                                    helperText: widget.isSignUp
+                                        ? 'Use at least 6 characters.'
+                                        : null,
+                                    suffixIcon: IconButton(
+                                      tooltip: _hidePassword
+                                          ? 'Show password'
+                                          : 'Hide password',
+                                      onPressed: isLoading
+                                          ? null
+                                          : () => setState(
+                                              () => _hidePassword =
+                                                  !_hidePassword,
+                                            ),
+                                      icon: Icon(
+                                        _hidePassword
+                                            ? Icons.visibility_outlined
+                                            : Icons.visibility_off_outlined,
+                                      ),
+                                    ),
                                   ),
-                                  validator: _passwordValidator,
+                                  validator: widget.isSignUp
+                                      ? _passwordValidator
+                                      : (value) =>
+                                            value == null || value.isEmpty
+                                            ? 'Password is required'
+                                            : null,
                                 ),
                                 const SizedBox(height: 24),
                                 ElevatedButton(

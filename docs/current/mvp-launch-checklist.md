@@ -84,6 +84,13 @@ checks do not establish launch readiness or locked-screen tracking reliability.
 
 ## Deferred driver onboarding work
 
+- [ ] **Driver email verification — deferred until after MVP.**
+  Send an email verification link after account creation and let the driver
+  return to the app to refresh verification status. Include resend and
+  change-email options, with clear handling for expired or invalid links.
+  Email verification is not an MVP signup or launch requirement. Decide when
+  verification should gate access before implementing enforcement.
+
 - [ ] **Show driver approval requirements during signup.**
   Current policy grants approval and the driver role automatically on driver
   signup. If manual review is introduced later, a driver signing up must be told
