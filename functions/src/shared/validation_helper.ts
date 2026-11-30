@@ -20,7 +20,7 @@ function isLocation(value: unknown): value is RideLocation {
     Number.isFinite(location.longitude) &&
     Math.abs(location.longitude) <= 180 &&
     typeof location.address === "string" &&
-    location.address.trim().length > 0;
+    location.address.trim().length > 0 && location.address.length <= 500;
 }
 
 export function validateRideRequest(

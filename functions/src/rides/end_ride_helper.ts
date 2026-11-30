@@ -6,7 +6,8 @@ import { DriverPresence, hasLiveConnection }
   from "../drivers/connection_health_helper";
 
 export const OFFER_DURATION_MS = 20_000;
-export const SEARCH_DURATION_MS = 60_000;
+export const SEARCH_DURATION_MS = 120_000;
+export const MAX_OFFERS = 3;
 
 export function searchExpired(ride: RideData, now: number): boolean {
   return !Number.isFinite(ride.createdAt) ||
@@ -49,6 +50,32 @@ export function endRide(
   }
   return { ...current, drivers, riderState,
     active_rides: { ...current.active_rides, [ride.rideId]: ended } };
+}
+
+// Release an offer, keeping rider occupancy while searching.
+export function releaseOffer(
+  current: RideState, ride: RideData, now: number,
+): RideState {
+  const attempts = { ...ride.attemptedDriverIds };
+  if (ride.driverId) attempts[ride.driverId] = true;
+  const released = endRide(current, { ...ride, attemptedDriverIds: attempts },
+    RideStatusEnum.EXPIRED, now);
+  if (searchExpired(ride, now) || Object.keys(attempts).length >= MAX_OFFERS) {
+    return released;
+  }
+  const requested = { ...ride, status: RideStatusEnum.REQUESTED,
+    attemptedDriverIds: attempts };
+  delete requested.driverId;
+  delete requested.driverDetails;
+  delete requested.driverLocation;
+  delete requested.offerExpiresAt;
+  delete requested.endedAt;
+  return { ...released,
+    active_rides: { ...released.active_rides, [ride.rideId]: requested },
+    riderState: { ...released.riderState,
+      [ride.riderId]: { ...current.riderState?.[ride.riderId] },
+    },
+  };
 }
 
 export async function cancelRide(
@@ -108,7 +135,7 @@ export async function expireRideOffers(db: Database = getDatabase()) {
     for (const id of candidates) {
       const ride = next.active_rides?.[id];
       if (ride?.status === RideStatusEnum.OFFERED && offerExpired(ride, now)) {
-        next = endRide(next, ride, RideStatusEnum.EXPIRED, now);
+        next = releaseOffer(next, ride, now);
       }
     }
     for (const id of offeredDrivers) {
@@ -143,6 +170,11 @@ export async function declineRide(
     error = undefined;
     if (!current) return current;
     const ride = current.active_rides?.[rideId];
+    if (ride?.attemptedDriverIds?.[uid] && (ride.driverId !== uid ||
+      [RideStatusEnum.EXPIRED, RideStatusEnum.CANCELLED,
+        RideStatusEnum.DECLINED].includes(ride.status))) {
+      return current; // An old decline must not change a newer assignment.
+    }
     if (!ride || ride.driverId !== uid) {
       error = new https.HttpsError("permission-denied",
         "Assigned driver only.");
@@ -154,12 +186,12 @@ export async function declineRide(
       error = new https.HttpsError("failed-precondition", "Offer unavailable.");
       return;
     }
-    return endRide(current, ride, RideStatusEnum.DECLINED, Date.now());
+    return releaseOffer(current, ride, Date.now());
   }, undefined, false);
   if (error) throw error;
   if (!result.committed ||
-    (result.snapshot.val() as RideState | null)
-      ?.active_rides?.[rideId]?.status !== RideStatusEnum.DECLINED) {
+    !(result.snapshot.val() as RideState | null)
+      ?.active_rides?.[rideId]?.attemptedDriverIds?.[uid]) {
     throw new https.HttpsError("failed-precondition", "Offer unavailable.");
   }
   return { rideId, status: RideStatusEnum.DECLINED };

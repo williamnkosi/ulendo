@@ -40,7 +40,9 @@ beforeEach(async () => {
     await set(ref(admin.database(), "drivers/" + owner), {
       status: "offline", location: { latitude: 0, longitude: 0, updatedAt: 100 },
     });
-    await setDoc(doc(admin.firestore(), "users/" + owner), { name: "Synthetic owner" });
+    await setDoc(doc(admin.firestore(), "users/" + owner), {
+      firstName: "Synthetic", lastName: "Owner", phoneNumber: "", profileImageUrl: "", role: ["driver"],
+    });
     await set(ref(admin.database(), "riderState/rider-owner"), {
       activeRideId: "legacy-synthetic",
     });
@@ -78,17 +80,46 @@ after(async () => {
     }
   }
 });
-test("Firestore owner positive read/write/delete control", async () => {
+test("Firestore owner can edit profile fields but cannot create, delete or change authority", async () => {
   const own = doc(ctx(owner).firestore(), "users/" + owner);
   await assertSucceeds(getDoc(own));
-  await assertSucceeds(setDoc(own, { name: "Changed synthetic owner" }));
-  await assertSucceeds(deleteDoc(own));
+  await assertSucceeds(setDoc(own, { firstName: "Changed" }, { merge: true }));
+  for (const data of [{ role: ["admin"] }, { driverApprovalStatus: "approved" }, { uid: "other" },
+    { createdAt: new Date() }, { firstName: 123 }, { firstName: "x".repeat(101) }]) {
+    await denied(setDoc(own, data, { merge: true }));
+  }
+  await denied(deleteDoc(own));
+  const fresh = doc(ctx("new-user").firestore(), "users/new-user");
+  await denied(setDoc(fresh, { role: ["driver"] }));
+  await denied(setDoc(fresh, { firstName: "New" }));
 });
-test("RTDB owner positive non-location read/write/delete control", async () => {
+test("RTDB owner cannot change backend-owned status, assignment or approval", async () => {
   const own = ref(ctx(owner).database(), "drivers/" + owner + "/status");
   await assertSucceeds(get(own));
-  await assertSucceeds(set(own, "available"));
-  await assertSucceeds(remove(own));
+  await denied(set(own, "available"));
+  await denied(remove(own));
+  const db = ctx(owner).database();
+  await denied(set(ref(db, "drivers/" + owner + "/activeRideId"), "forged"));
+  await denied(remove(ref(db, "drivers/" + owner)));
+  await denied(set(ref(db, "drivers/" + owner), { status: "available" }));
+  await denied(update(ref(db, "drivers/" + owner), { status: "available", fcmToken: "token" }));
+  await denied(set(ref(db, "drivers/" + owner + "/unknown"), true));
+  for (const uid of [owner, "unrelated", null]) {
+    const target = ref(ctx(uid).database(), "driver_approvals/" + owner);
+    await denied(set(target, true));
+    await denied(remove(target));
+    await denied(get(target));
+  }
+  await assertSucceeds(update(ref(db, "drivers/" + owner), { fcmToken: "token", fcmTokenUpdatedAt: serverTimestamp() }));
+  const record = (await get(ref(db, "drivers/" + owner))).val();
+  delete record.fcmToken;
+  delete record.fcmTokenUpdatedAt;
+  await assertSucceeds(set(ref(db, "drivers/" + owner), record));
+  await env.withSecurityRulesDisabled(async (admin) => {
+    await set(ref(admin.database(), "drivers/" + owner + "/activeRideId"), "assigned");
+  });
+  await denied(remove(ref(db, "drivers/" + owner + "/activeRideId")));
+  await denied(set(ref(db, "drivers/" + owner + "/activeRideId"), "other"));
 });
 
 test("driver identification is owner-editable; trip identification cannot be forged", async () => {
@@ -155,7 +186,21 @@ test("unrelated users cannot read or write a live ride", async () => {
   await denied(get(ride));
   await denied(set(ride, { rideId: "legacy-synthetic", userId: "rider-owner",
     status: "pending", pickup: { lat: 0, lng: 0 }, dropoff: { lat: 1, lng: 1 } }));
-  await assertSucceeds(get(ref(db, "drivers/" + owner + "/location")));
+  await denied(get(ref(db, "drivers/" + owner + "/location")));
+});
+
+test("completion work is server-only even for ride participants", async () => {
+  await env.withSecurityRulesDisabled(async (admin) => {
+    await set(ref(admin.database(), "ride_completions/legacy-synthetic"), {
+      riderId: "rider-owner", driverId: owner, completedAt: 100,
+    });
+  });
+  for (const uid of [null, "unrelated", "rider-owner", owner]) {
+    const target = ref(ctx(uid).database(), "ride_completions/legacy-synthetic");
+    await denied(get(target));
+    await denied(set(target, { completedAt: 200 }));
+    await denied(remove(target));
+  }
 });
 
 test("rider can read their pointer but cannot change it or list other riders", async () => {

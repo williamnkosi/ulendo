@@ -27,12 +27,13 @@ const ride = (id = "ride-one", riderId = "rider-one") => ({
 });
 const driver = (latitude) => ({
   identification: { name: "Jane Banda", vehicleMake: "Toyota", vehicleModel: "Corolla", vehicleColor: "Silver", plate: "ABC 123" },
-  status: "available", location: { latitude, longitude: 0, updatedAt: Date.now() },
+  status: "available", location: { latitude: latitude / 100, longitude: 0, updatedAt: Date.now() },
   geohash: "synthetic", metadata: { retained: true },
 });
 async function seed(far = true) {
   assertEmulatorTarget(process.env);
   await db.ref().set({
+    driver_approvals: { near: true, far: true },
     drivers: { near: driver(0), ...(far ? { far: driver(1) } : {}) },
     driver_presence: Object.fromEntries(["near", "far"].map((id) => [id, {
       lastSeenAt: Date.now(), connections: { session: { connectedAt: Date.now(), heartbeatAt: Date.now() } },
@@ -62,6 +63,39 @@ after(async () => {
   } finally {
     await Promise.all(apps.map((app) => deleteApp(app)));
   }
+});
+
+test("signup enrollment grants role and authority and respects operator revocation", async () => {
+  const { registerDriverFunction } = require("../../lib/users/register_driver_callable");
+  const context = { auth: { uid: "near", token: { email: "driver@example.test" } } };
+  await db.ref("driver_approvals/near").remove();
+  await firestore.doc("users/near").set({ role: ["rider"], firstName: "Preserved" });
+  try {
+    await registerDriverFunction.run({}, context);
+    await registerDriverFunction.run({}, context);
+    const profile = (await firestore.doc("users/near").get()).data();
+    assert.deepEqual(profile.role, ["rider", "driver"]);
+    assert.equal(profile.firstName, "Preserved");
+    assert.equal(profile.driverApprovalStatus, "approved");
+    assert.equal((await db.ref("driver_approvals/near").get()).val(), true);
+    await db.ref("driver_approvals/near").set(false);
+    await assert.rejects(registerDriverFunction.run({}, context), (e) => e.code === "permission-denied");
+    assert.equal((await db.ref("driver_approvals/near").get()).val(), false);
+    await firestore.doc("users/near").update({ driverApprovalStatus: "revoked" });
+    await assert.rejects(registerDriverFunction.run({}, context), (e) => e.code === "permission-denied");
+  } finally {
+    await firestore.doc("users/near").set({ role: ["driver"] });
+  }
+});
+
+test("approval is required for going online and matching even for legacy available drivers", async () => {
+  await db.ref("driver_approvals").remove();
+  await assert.rejects(setDriverAvailability("near", {}, "available", offlineDb),
+    (error) => error.code === "permission-denied");
+  assert.equal(await matchDriver(ride(), matchingDb), "requested");
+  await db.ref("driver_approvals/near").set(true);
+  assert.equal(await matchDriver(ride(), matchingDb), "offered");
+  assert.equal((await state()).active_rides["ride-one"].driverId, "near");
 });
 
 test("offline committed first excludes that driver and selects the next candidate", async () => {
@@ -197,7 +231,7 @@ test("matching snapshots only public driver identification and keeps it stable",
 });
 
 test("unmatched searches expire, release the rider, and cannot be matched later", async () => {
-  await db.ref("active_rides/ride-one/createdAt").set(Date.now() - 60_001);
+  await db.ref("active_rides/ride-one/createdAt").set(Date.now() - 120_001);
   await matchDriver(ride(), matchingDb);
   assert.equal((await state()).active_rides["ride-one"].status, "requested");
   await expireRideOffers(offlineDb);
@@ -213,7 +247,7 @@ test("unmatched searches expire, release the rider, and cannot be matched later"
 test("search sweep preserves fresh searches and newer rider assignments", async () => {
   await expireRideOffers(offlineDb);
   assert.equal((await state()).active_rides["ride-one"].status, "requested");
-  await db.ref("active_rides/ride-one/createdAt").set(Date.now() - 60_001);
+  await db.ref("active_rides/ride-one/createdAt").set(Date.now() - 120_001);
   await db.ref("riderState/rider-one/activeRideId").set("newer-ride");
   await expireRideOffers(offlineDb);
   assert.equal((await state()).riderState["rider-one"].activeRideId, "newer-ride");
@@ -228,7 +262,7 @@ test("search sweep racing matching preserves the offered assignment", async () =
 });
 
 test("search expiry racing cancellation leaves a terminal ride and freed slot", async () => {
-  await db.ref("active_rides/ride-one/createdAt").set(Date.now() - 60_001);
+  await db.ref("active_rides/ride-one/createdAt").set(Date.now() - 120_001);
   await Promise.all([expireRideOffers(offlineDb), cancelRide("rider-one", "ride-one", matchingDb)]);
   const current = await state();
   assert.ok(["expired", "cancelled"].includes(current.active_rides["ride-one"].status));
@@ -290,7 +324,7 @@ test("cancellation racing trip start leaves a consistent winner", async () => {
   }
 });
 
-test("late accept expires and releases the offer before the scheduled sweep", async () => {
+test("late accept releases the driver and resumes searching before the scheduled sweep", async () => {
   await matchDriver(ride(), matchingDb);
   await db.ref("active_rides/ride-one").update({
     offerExpiresAt: Date.now() - 1,
@@ -300,7 +334,7 @@ test("late accept expires and releases the offer before the scheduled sweep", as
     transitionRide("near", "ride-one", "offered", "accepted", "acceptedAt"),
     (e) => e.code === "failed-precondition");
   const current = await state();
-  assert.equal(current.active_rides["ride-one"].status, "expired");
+  assert.equal(current.active_rides["ride-one"].status, "requested");
   assert.equal(current.active_rides["ride-one"].driverLocation, undefined);
   assert.equal(current.drivers.near.activeRideId, undefined);
 });
@@ -311,7 +345,7 @@ test("expiry releases stale offers, preserves accepted rides, and keeps disconne
   await db.ref("driver_presence/near/connections").remove();
   await expireRideOffers(offlineDb);
   let current = await state();
-  assert.equal(current.active_rides["ride-one"].status, "expired");
+  assert.equal(current.active_rides["ride-one"].status, "requested");
   assert.equal(current.drivers.near.status, "offline");
   await seed();
   await matchDriver(ride(), matchingDb);
@@ -376,15 +410,122 @@ test("concurrent completion saves once and old retries preserve newer assignment
 });
 
 const { declineRide } = require("../../lib/rides/end_ride_helper");
+const { reserveRide } = require("../../lib/rides/reserve_ride_helper");
+const { completeRide, recoverCompletions } = require("../../lib/rides/completion_helper");
+const { retryRequestedRides } = require("../../lib/rides/retry_matching_trigger");
 
-test("decline ends the offer and repeated declines preserve a new assignment", async () => {
+test("12 simultaneous reservations create one ride and replay its ID without overwriting the route", async () => {
+  const input = { pickup: ride().pickup, dropoff: ride().dropoff };
+  const results = await Promise.all(Array.from({ length: 12 }, (_, index) =>
+    reserveRide("new-rider", input, index % 2 ? offlineDb : matchingDb)));
+  assert.equal(new Set(results.map((r) => r.rideId)).size, 1);
+  const id = results[0].rideId;
+  const current = await state();
+  assert.equal(current.riderState["new-rider"].activeRideId, id);
+  assert.equal(Object.values(current.active_rides).filter((r) => r.riderId === "new-rider").length, 1);
+  await assert.rejects(reserveRide("new-rider", {
+    ...input, dropoff: { ...input.dropoff, address: "Different" },
+  }, offlineDb), (error) => error.code === "failed-precondition");
+  assert.deepEqual((await state()).active_rides[id].dropoff, input.dropoff);
+});
+
+test("a requested ride matches when a driver becomes available later, within a 5 km radius", async () => {
+  await db.ref("drivers").remove();
+  assert.equal(await matchDriver(ride(), matchingDb), "requested");
+  await db.ref("drivers/near").set(driver(100)); // ~111 km: deliberately outside the service radius.
+  await retryRequestedRides(matchingDb);
+  assert.equal((await state()).active_rides["ride-one"].status, "requested");
+  await db.ref("drivers/near/location").set({ latitude: 0, longitude: 0, updatedAt: Date.now() });
+  await retryRequestedRides(matchingDb);
+  assert.equal((await state()).active_rides["ride-one"].driverId, "near");
+});
+
+test("declined and expired offers advance to different drivers without releasing the rider", async () => {
+  await matchDriver(ride(), matchingDb);
+  await declineRide("near", "ride-one", offlineDb);
+  await retryRequestedRides(matchingDb);
+  let current = await state();
+  assert.equal(current.active_rides["ride-one"].driverId, "far");
+  assert.equal(current.drivers.near.activeRideId, undefined);
+  assert.equal(current.riderState["rider-one"].activeRideId, "ride-one");
+  await declineRide("near", "ride-one", offlineDb); // Old receipt cannot decline far's offer.
+  assert.equal((await state()).active_rides["ride-one"].driverId, "far");
+  await db.ref("active_rides/ride-one/offerExpiresAt").set(Date.now() - 1);
+  await expireRideOffers(offlineDb);
+  await retryRequestedRides(matchingDb);
+  current = await state();
+  assert.equal(current.active_rides["ride-one"].status, "requested");
+  assert.equal(current.active_rides["ride-one"].driverId, undefined);
+  assert.deepEqual(current.active_rides["ride-one"].attemptedDriverIds, { near: true, far: true });
+});
+
+test("three unsuccessful offers end the search and free both participants", async () => {
+  await db.ref("drivers/third").set(driver(2));
+  await db.ref("driver_approvals/third").set(true);
+  await db.ref("driver_presence/third").set({
+    lastSeenAt: Date.now(), connections: { session: { connectedAt: Date.now(), heartbeatAt: Date.now() } },
+  });
+  for (const uid of ["near", "far", "third"]) {
+    await retryRequestedRides(matchingDb);
+    assert.equal((await state()).active_rides["ride-one"].driverId, uid);
+    await declineRide(uid, "ride-one", offlineDb);
+  }
+  const current = await state();
+  assert.equal(current.active_rides["ride-one"].status, "expired");
+  assert.equal(current.riderState?.["rider-one"]?.activeRideId, undefined);
+  assert.equal(current.drivers.third.activeRideId, undefined);
+  await declineRide("third", "ride-one", offlineDb);
+  assert.equal((await state()).active_rides["ride-one"].endedAt,
+    current.active_rides["ride-one"].endedAt);
+});
+
+test("completion recovery finishes after process loss before history or cleanup, preserving newer slots", async () => {
+  for (const crashAt of [1, 2]) {
+    await seed();
+    await firestore.doc("rides/ride-one").delete();
+    await matchDriver(ride(), matchingDb);
+    await transitionRide("near", "ride-one", "offered", "accepted", "acceptedAt");
+    await transitionRide("near", "ride-one", "accepted", "arrived", "arrivedAt");
+    await transitionRide("near", "ride-one", "arrived", "in_progress", "startedAt");
+    let calls = 0;
+    const interruptedDb = { ref(path = "") {
+      const ref = path ? db.ref(path) : db.ref();
+      if (path) return ref;
+      return { async transaction(...args) {
+        calls++;
+        if (calls === 2 && crashAt === 2) throw new Error("Process stopped before cleanup");
+        const result = await ref.transaction(...args);
+        if (calls === 1 && crashAt === 1) throw new Error("Process stopped after staging");
+        return result;
+      } };
+    } };
+    await assert.rejects(completeRide("near", "ride-one", interruptedDb), /Process stopped/);
+    const pending = (await state()).ride_completions["ride-one"];
+    assert.equal((await firestore.doc("rides/ride-one").get()).exists, crashAt === 2);
+    await db.ref().update({
+      "drivers/near/activeRideId": "new-ride", "drivers/near/status": "busy",
+      "riderState/rider-one/activeRideId": "new-ride",
+    });
+    await recoverCompletions(matchingDb); // No mobile completion retry.
+    await recoverCompletions(offlineDb);
+    const current = await state();
+    assert.equal(current.active_rides?.["ride-one"], undefined);
+    assert.equal(current.ride_completions?.["ride-one"], undefined);
+    assert.equal(current.drivers.near.activeRideId, "new-ride");
+    assert.equal(current.drivers.near.status, "busy");
+    assert.equal(current.riderState["rider-one"].activeRideId, "new-ride");
+    assert.equal((await firestore.doc("rides/ride-one").get()).data().completedAt, pending.completedAt);
+  }
+});
+
+test("decline resumes search and repeated declines preserve a new assignment", async () => {
   await matchDriver(ride(), matchingDb);
   await assert.rejects(declineRide("other", "ride-one", offlineDb), (e) => e.code === "permission-denied");
   await declineRide("near", "ride-one", offlineDb);
   let current = await state();
-  assert.equal(current.active_rides["ride-one"].status, "declined");
+  assert.equal(current.active_rides["ride-one"].status, "requested");
   assert.equal(current.drivers.near.activeRideId, undefined);
-  assert.equal(current.riderState?.["rider-one"]?.activeRideId, undefined);
+  assert.equal(current.riderState?.["rider-one"]?.activeRideId, "ride-one");
   await db.ref("drivers/near").update({ activeRideId: "new-ride", status: "busy" });
   await declineRide("near", "ride-one", offlineDb);
   current = await state();

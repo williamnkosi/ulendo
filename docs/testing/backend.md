@@ -37,7 +37,8 @@ npm --prefix functions run test:fixtures
 npm --prefix functions run test:guards
 node --test functions/test/driver-availability.test.js \
   functions/test/driver-matching.test.js functions/test/driver-presence.test.js \
-  functions/test/ride-journey.test.js
+  functions/test/ride-journey.test.js functions/test/driver-registration.test.js \
+  functions/test/user-initialization.test.js
 node functions/scripts/run-emulator-tests.js
 node functions/scripts/run-emulator-tests.js
 ```
@@ -53,13 +54,13 @@ permission restrictions or missing prerequisites are blocked checks, not passes.
 | Fixtures | JSON examples in the archived v1 contract still match the committed fixture data; not conformance of current runtime behavior |
 | Guards | Demo-project/endpoint enforcement, credential isolation, denial classification, and bounded subprocess cleanup |
 | Helper tests | Availability, assignment, command journey, callback retries, health freshness, and grace boundaries using adapters/test doubles |
-| Emulator suite | Current rules with synthetic authenticated/unauthenticated clients; real RTDB transactions on independent connections; real server disconnect hooks; matching and cleanup helpers |
+| Emulator suite | Current rules and location/work-item denials; concurrent ride reservation on independent RTDB connections; real disconnect hooks; offer reassignment and bounded search; completion recovery before history and before cleanup |
 
 Auth, RTDB, and Firestore emulators start; the Functions emulator does not.
 Auth claims in rule tests are synthetic. These tests do not establish real mobile
 sign-in, FCM delivery, Cloud Scheduler execution, device background behavior, or
-load capacity. Existing broad driver status/pointer writes remain a known rules
-limitation rather than evidence of authorization hardening.
+load capacity. Driver rules now preserve backend-owned status/pointers and deny
+client approval writes. Matching requires the separate Admin-only approval record.
 
 ## Isolation and evidence
 

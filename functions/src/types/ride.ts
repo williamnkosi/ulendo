@@ -27,6 +27,8 @@ export interface RideData {
   dropoff: RideLocation;
   createdAt: number;
   offerExpiresAt?: number;
+  /** Drivers already offered this search; never offered twice. */
+  attemptedDriverIds?: Record<string, boolean>;
   endedAt?: number;
   acceptedAt?: number;
   arrivedAt?: number;

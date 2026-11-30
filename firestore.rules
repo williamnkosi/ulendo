@@ -10,9 +10,20 @@ service cloud.firestore {
          resource.data.driverId == request.auth.uid);
     }
 
-    // Allow users to read and write their own profile
+    // Auth initializes profiles. Clients cannot create or delete authority.
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow update: if request.auth != null && request.auth.uid == userId &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['firstName', 'lastName', 'phoneNumber', 'profileImageUrl']) &&
+        request.resource.data.firstName is string &&
+        request.resource.data.firstName.size() <= 100 &&
+        request.resource.data.lastName is string &&
+        request.resource.data.lastName.size() <= 100 &&
+        request.resource.data.phoneNumber is string &&
+        request.resource.data.phoneNumber.size() <= 32 &&
+        request.resource.data.profileImageUrl is string &&
+        request.resource.data.profileImageUrl.size() <= 2048;
     }
   }
 }

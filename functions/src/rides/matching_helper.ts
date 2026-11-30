@@ -9,12 +9,17 @@ import {
 import {
   DriverPresence, hasLiveConnection, isRecent, LOCATION_MAX_AGE_MS,
 } from "../drivers/connection_health_helper";
-import { OFFER_DURATION_MS, searchExpired } from "./end_ride_helper";
+import { MAX_OFFERS, OFFER_DURATION_MS, searchExpired }
+  from "./end_ride_helper";
+
+export const MAX_PICKUP_DISTANCE_KM = 5;
 
 interface MatchingState {
+  driver_approvals?: Record<string, boolean>;
   drivers?: Record<string, DriverState>;
   active_rides?: Record<string, RideData>;
   driver_presence?: Record<string, DriverPresence>;
+  riderState?: Record<string, { activeRideId?: string }>;
 }
 
 // Candidate discovery is advisory. Eligibility and both sides of assignment
@@ -35,14 +40,20 @@ export async function matchDriver(
     if (!current) return current;
     const live = current.active_rides?.[ride.rideId];
     if (!live || live.riderId !== ride.riderId || live.driverId ||
+      current.riderState?.[live.riderId]?.activeRideId !== live.rideId ||
       live.status !== RideStatusEnum.REQUESTED) return current;
     let nearest = Infinity;
     const now = Date.now();
-    if (searchExpired(live, now)) return current;
+    if (searchExpired(live, now) ||
+      Object.keys(live.attemptedDriverIds || {}).length >= MAX_OFFERS) {
+      return current;
+    }
     for (const id of candidates) {
       const state = current.drivers?.[id];
       const location = state?.location;
-      if (!state || state.status !== DriverStatusEnum.AVAILABLE ||
+      if (current.driver_approvals?.[id] !== true ||
+        live.attemptedDriverIds?.[id] ||
+        !state || state.status !== DriverStatusEnum.AVAILABLE ||
         !driverDetails(id, state.identification) ||
         id === live.riderId || state.activeRideId || !location ||
         !hasLiveConnection(current.driver_presence?.[id], now) ||
@@ -55,7 +66,7 @@ export async function matchDriver(
         [live.pickup.latitude, live.pickup.longitude],
         [location.latitude, location.longitude],
       );
-      if (distance < nearest) {
+      if (distance <= MAX_PICKUP_DISTANCE_KM && distance < nearest) {
         nearest = distance;
         selectedId = id;
       }
@@ -77,6 +88,9 @@ export async function matchDriver(
           driverDetails: driverDetails(selectedId,
             current.drivers?.[selectedId]?.identification),
           offerExpiresAt: now + OFFER_DURATION_MS,
+          attemptedDriverIds: {
+            ...live.attemptedDriverIds, [selectedId]: true,
+          },
         },
       },
     };

@@ -19,16 +19,21 @@ export const onUserCreatedFunction = functions.auth
     }
 
     const now = new Date();
-    await db.collection("users").doc(user.uid).set({
-      uid: user.uid,
-      email: user.email,
-      firstName: "",
-      lastName: "",
-      phoneNumber: "",
-      role: [],
-      profileImageUrl: "https://placehold.net/600x600.png",
-      createdAt: now,
-      updatedAt: now,
+    const profile = db.collection("users").doc(user.uid);
+    await db.runTransaction(async (transaction) => {
+      if ((await transaction.get(profile)).exists) return;
+      transaction.create(profile, {
+        uid: user.uid,
+        email: user.email,
+        firstName: "",
+        lastName: "",
+        phoneNumber: "",
+        role: [],
+        driverApprovalStatus: "pending",
+        profileImageUrl: "https://placehold.net/600x600.png",
+        createdAt: now,
+        updatedAt: now,
+      });
     });
 
     logger.info("Created default user profile from Auth trigger", {

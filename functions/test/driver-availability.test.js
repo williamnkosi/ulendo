@@ -12,6 +12,7 @@ test("availability commands authorize drivers and preserve location and assignme
     geohash: "s000",
   };
   let role = ["driver"];
+  let approved = true;
   const writes = [];
   let beforeCommit;
   let uncached = false;
@@ -19,6 +20,7 @@ test("availability commands authorize drivers and preserve location and assignme
   Module._load = function(id, ...args) {
     if (id === "firebase-admin/database") {
       return { getDatabase: () => ({ ref(path) {
+        if (path === "driver_approvals/driver-1") return { get: async () => ({ val: () => approved }) };
         assert.equal(path, "drivers/driver-1");
         return {
           async transaction(change) {
@@ -63,6 +65,11 @@ test("availability commands authorize drivers and preserve location and assignme
       await assert.rejects(fn.run({}, context), (e) => e.code === "permission-denied");
       role = ["driver"];
     }
+    for (const value of [null, false, "true"]) {
+      approved = value;
+      await assert.rejects(goOnlineFunction.run({}, context), (e) => e.code === "permission-denied");
+    }
+    approved = true;
     const location = driver.location;
     assert.deepEqual(await goOnlineFunction.run({}, context), { driverId: "driver-1", status: "available" });
     assert.equal(driver.location, location);
