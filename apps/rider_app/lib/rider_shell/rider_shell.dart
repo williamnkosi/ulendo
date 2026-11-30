@@ -11,6 +11,7 @@ import 'package:rider_app/trip_management_bloc/trip_management_repository.dart';
 import 'package:ulendo_core/ulendo_core.dart';
 
 import '../user_data_form/rider_profile_repository.dart';
+import '../home/rider_permission_setup.dart';
 
 /// The root navigation shell that provides bottom tab navigation.
 class RiderShell extends StatefulWidget {
@@ -55,7 +56,7 @@ class _RiderShellState extends State<RiderShell> {
         ),
         BlocProvider<PermissionsBloc>(
           create: (context) =>
-              PermissionsBloc()..add(const RequestRiderPermissionsEvent()),
+              PermissionsBloc()..add(const CheckRiderPermissionsEvent()),
         ),
         BlocProvider<TripManagementBloc>(
           lazy: false,
@@ -66,22 +67,24 @@ class _RiderShellState extends State<RiderShell> {
       child: RiderProfileGate(
         userId: uid,
         email: widget.email,
-        child: Scaffold(
-          body: _generatePage(),
-          bottomNavigationBar: BottomNavigationBar(
-            currentIndex: _selectedIndex,
-            onTap: (value) => setState(() => _selectedIndex = value),
-            items: const [
-              BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.local_activity_rounded),
-                label: 'Activity',
-              ),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.account_circle),
-                label: 'Account',
-              ),
-            ],
+        child: RiderPermissionSetup(
+          child: Scaffold(
+            body: _generatePage(),
+            bottomNavigationBar: BottomNavigationBar(
+              currentIndex: _selectedIndex,
+              onTap: (value) => setState(() => _selectedIndex = value),
+              items: const [
+                BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
+                BottomNavigationBarItem(
+                  icon: Icon(Icons.local_activity_rounded),
+                  label: 'Activity',
+                ),
+                BottomNavigationBarItem(
+                  icon: Icon(Icons.account_circle),
+                  label: 'Account',
+                ),
+              ],
+            ),
           ),
         ),
       ),

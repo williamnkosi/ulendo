@@ -3,6 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:ulendo_core/permissions/permissions_bloc.dart';
 import 'package:ulendo_core/services/permissions_service.dart';
 
+import 'rider_permission_reasons.dart';
+
 /// Permission recovery is optional; manual address entry remains available.
 class RiderPermissionsStatus extends StatelessWidget {
   const RiderPermissionsStatus({super.key});
@@ -55,6 +57,7 @@ class RiderPermissionsStatus extends StatelessWidget {
                 ),
                 if (recover) ...[
                   const SizedBox(height: 12),
+                  const RiderPermissionReasons(),
                   const Text(
                     'You can still request a ride by entering your pickup and destination.',
                     textAlign: TextAlign.center,
@@ -62,6 +65,12 @@ class RiderPermissionsStatus extends StatelessWidget {
                   Wrap(
                     alignment: WrapAlignment.center,
                     children: [
+                      TextButton(
+                        onPressed: () => context.read<PermissionsBloc>().add(
+                          const RequestRiderPermissionsEvent(),
+                        ),
+                        child: const Text('Enable permissions'),
+                      ),
                       TextButton(
                         onPressed: () => context.read<PermissionsBloc>().add(
                           const OpenAppSettingsEvent(),
