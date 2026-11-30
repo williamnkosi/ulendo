@@ -1,4 +1,3 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:rider_app/account/account_page.dart';
@@ -9,17 +8,16 @@ import 'rider_profile_gate.dart';
 
 import 'package:rider_app/trip_management_bloc/index.dart';
 import 'package:rider_app/trip_management_bloc/trip_management_repository.dart';
-import 'package:ulendo_core/user_data/user_data_bloc.dart';
-import 'package:ulendo_core/user_data/user_data_event.dart';
-
-import 'package:ulendo_core/permissions/permissions_bloc.dart';
 import 'package:ulendo_core/ulendo_core.dart';
 
 import '../user_data_form/rider_profile_repository.dart';
 
 /// The root navigation shell that provides bottom tab navigation.
 class RiderShell extends StatefulWidget {
-  const RiderShell({super.key});
+  const RiderShell({super.key, required this.userId, this.email});
+
+  final String userId;
+  final String? email;
 
   @override
   State<RiderShell> createState() => _RiderShellState();
@@ -42,8 +40,7 @@ class _RiderShellState extends State<RiderShell> {
 
   @override
   Widget build(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
-    final uid = user?.uid;
+    final uid = widget.userId;
 
     return MultiBlocProvider(
       providers: [
@@ -52,9 +49,7 @@ class _RiderShellState extends State<RiderShell> {
             final bloc = UserDataBloc(
               userDataRepository: RiderProfileRepository(),
             );
-            if (uid != null) {
-              bloc.add(UserDataLoaded(uid));
-            }
+            bloc.add(UserDataLoaded(uid));
             return bloc;
           },
         ),
@@ -70,7 +65,7 @@ class _RiderShellState extends State<RiderShell> {
       ],
       child: RiderProfileGate(
         userId: uid,
-        email: user?.email,
+        email: widget.email,
         child: Scaffold(
           body: _generatePage(),
           bottomNavigationBar: BottomNavigationBar(
