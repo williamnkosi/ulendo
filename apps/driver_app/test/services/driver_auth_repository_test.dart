@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,7 +12,7 @@ class MockFunctions extends Mock implements FirebaseFunctions {}
 
 class MockCallable extends Mock implements HttpsCallable {}
 
-class MockResult extends Mock implements HttpsCallableResult<void> {}
+class MockResult extends Mock implements HttpsCallableResult<dynamic> {}
 
 class MockCredential extends Mock implements UserCredential {}
 
@@ -27,20 +25,27 @@ class MockNotifications extends Mock implements FCMService {}
 void main() {
   setUpAll(() => registerFallbackValue(() async {}));
   late MockAuth auth;
+  late MockFunctions functions;
   late MockCommands commands;
   late MockNotifications notifications;
+  late MockResult result;
   late DriverAuthRepository repository;
-  late MockFunctions functions;
-  late MockCallable enrollment;
   setUp(() {
     auth = MockAuth();
+    functions = MockFunctions();
     commands = MockCommands();
     notifications = MockNotifications();
-    functions = MockFunctions();
-    enrollment = MockCallable();
-    when(() => functions.httpsCallable('registerDriverFunction'))
-        .thenReturn(enrollment);
-    when(() => enrollment.call<void>()).thenAnswer((_) async => MockResult());
+    result = MockResult();
+    final callable = MockCallable();
+    when(() => functions.httpsCallable('getDriverEnrollmentFunction'))
+        .thenReturn(callable);
+    when(() => callable.call<dynamic>(any())).thenAnswer((_) async => result);
+    when(() => result.data)
+        .thenReturn({'needsOffline': false, 'hasActiveRide': false});
+    final user = MockUser();
+    when(() => auth.currentUser).thenReturn(user);
+    when(() => user.uid).thenReturn('driver');
+    when(() => auth.signOut()).thenAnswer((_) async {});
     when(
       () => auth.createUserWithEmailAndPassword(
         email: any(named: 'email'),
@@ -53,16 +58,13 @@ void main() {
         password: any(named: 'password'),
       ),
     ).thenAnswer((_) async => MockCredential());
-    final user = MockUser();
-    when(() => auth.currentUser).thenReturn(user);
-    when(() => user.uid).thenReturn('driver');
-    when(() => auth.signOut()).thenAnswer((_) async {});
-    when(() => commands.signOutSafely(any())).thenAnswer(
-      (call) => (call.positionalArguments.single as Future<void> Function())(),
-    );
+    when(() => notifications.isInitialized).thenReturn(true);
     when(() => notifications.deleteFCMToken(driverId: 'driver'))
         .thenAnswer((_) async {});
     when(() => notifications.initialize('driver')).thenAnswer((_) async {});
+    when(() => commands.signOutSafely(any())).thenAnswer(
+      (call) => (call.positionalArguments.single as Future<void> Function())(),
+    );
     repository = DriverAuthRepository(
       commands: commands,
       notifications: notifications,
@@ -70,87 +72,50 @@ void main() {
       functions: functions,
     );
   });
-
   test(
-    'signup waits for backend approval before exposing the authenticated user',
+    'signup and sign-in authenticate without enrolling or signing out',
     () async {
-      final events = StreamController<User?>();
-      final approval = Completer<HttpsCallableResult<void>>();
-      when(() => auth.authStateChanges()).thenAnswer((_) => events.stream);
-      when(() => enrollment.call<void>()).thenAnswer((_) => approval.future);
-      final seen = <User?>[];
-      final subscription = repository.authStateChanges.listen(seen.add);
-      final signup = repository.signUpWithEmailAndPassword(
-        email: 'driver@example.test',
+      await repository.signUpWithEmailAndPassword(
+        email: 'driver@test.dev',
         password: 'password',
       );
-      events.add(auth.currentUser);
-      await Future<void>.delayed(Duration.zero);
-      expect(seen, isEmpty);
-      approval.complete(MockResult());
-      await signup;
-      await Future<void>.delayed(Duration.zero);
-      expect(seen, [auth.currentUser]);
-      verify(() => enrollment.call<void>()).called(1);
-      await subscription.cancel();
-      await events.close();
+      await repository.signInWithEmailAndPassword(
+        email: 'driver@test.dev',
+        password: 'password',
+      );
+      verifyNever(() => functions.httpsCallable(any()));
+      verifyNever(() => auth.signOut());
     },
   );
-
-  test('sign-in resumes an interrupted enrollment', () async {
-    await repository.signInWithEmailAndPassword(
-      email: 'driver@example.test',
-      password: 'password',
-    );
-    verify(() => enrollment.call<void>()).called(1);
-  });
-
-  test('failed enrollment signs out and reports the failure', () async {
-    when(() => enrollment.call<void>())
-        .thenThrow(StateError('Enrollment failed'));
-    await expectLater(
-      repository.signUpWithEmailAndPassword(
-        email: 'driver@example.test',
-        password: 'password',
-      ),
-      throwsStateError,
-    );
+  test('unfinished setup can sign out without driver commands or notification setup', () async {
+    await repository.signOut();
     verify(() => auth.signOut()).called(1);
+    verifyNever(() => commands.signOutSafely(any()));
+    verifyNever(() => notifications.initialize(any()));
   });
-
-  test('notification cleanup runs before authentication ends', () async {
+  test('enrolled and legacy drivers confirm offline and clean notifications before signout', () async {
+    when(() => result.data)
+        .thenReturn({'needsOffline': true, 'hasActiveRide': false});
     await repository.signOut();
     verifyInOrder([
+      () => commands.signOutSafely(any()),
       () => notifications.deleteFCMToken(driverId: 'driver'),
       () => auth.signOut(),
     ]);
   });
-
-  test(
-    'cleanup failure retains authentication and restores registration',
-    () async {
-      when(() => notifications.deleteFCMToken(driverId: 'driver'))
-          .thenThrow(StateError('Cleanup failed'));
-      await expectLater(repository.signOut(), throwsStateError);
-      verifyNever(() => auth.signOut());
-      verify(() => notifications.initialize('driver')).called(1);
-    },
-  );
-
-  test(
-    'offline rejection prevents authentication and notification cleanup',
-    () async {
-      when(() => commands.signOutSafely(any())).thenAnswer((_) async {
-        throw RideManagementException('Finish the assigned ride');
-      });
-      await expectLater(
-        repository.signOut(),
-        throwsA(isA<RideManagementException>()),
-      );
-      verifyNever(() => auth.signOut());
-      verifyNever(
-        () => notifications.deleteFCMToken(driverId: any(named: 'driverId')),
-      );
-    },
-  );
+  test('offline rejection preserves authentication', () async {
+    when(() => result.data).thenReturn({'needsOffline': true});
+    when(() => commands.signOutSafely(any()))
+        .thenThrow(StateError('Assigned ride'));
+    await expectLater(repository.signOut(), throwsStateError);
+    verifyNever(() => auth.signOut());
+  });
+  test('notification cleanup failure preserves authentication', () async {
+    when(() => result.data).thenReturn({'needsOffline': true});
+    when(() => notifications.deleteFCMToken(driverId: 'driver'))
+        .thenThrow(StateError('offline'));
+    await expectLater(repository.signOut(), throwsStateError);
+    verifyNever(() => auth.signOut());
+    verify(() => notifications.initialize('driver')).called(1);
+  });
 }

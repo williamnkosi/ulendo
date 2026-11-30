@@ -4,7 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import 'driver_shell/driver_shell.dart';
+import 'account/driver_registration_page.dart';
 import 'login_page.dart';
 import 'welcome_page.dart';
 
@@ -45,7 +45,7 @@ class DriverAppRouter {
         builder: (_, __) => const DriverLoginPage(isSignUp: true),
       ),
       GoRoute(path: '/sign-in', builder: (_, __) => const DriverLoginPage()),
-      GoRoute(path: '/home', builder: (_, __) => const DriverShell()),
+      GoRoute(path: '/home', builder: (_, _) => const DriverRegistrationGate()),
     ],
   );
 
