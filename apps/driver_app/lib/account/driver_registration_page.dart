@@ -6,6 +6,7 @@ import 'package:ulendo_core/ulendo_core.dart';
 import '../driver_shell/driver_shell.dart';
 import 'driver_registration_cubit.dart';
 import 'driver_registration_repository.dart';
+import 'driver_permission_setup.dart';
 
 class DriverRegistrationGate extends StatelessWidget {
   const DriverRegistrationGate({super.key});
@@ -32,7 +33,15 @@ class DriverRegistrationPage extends StatelessWidget {
     },
     child: BlocBuilder<DriverRegistrationCubit, DriverRegistrationState>(
       builder: (context, state) => switch (state) {
-        RegistrationReady() => const DriverShell(),
+        RegistrationReady(:final recoveringRide, :final enrolled) =>
+          BlocProvider(
+            create: (_) =>
+                PermissionsBloc()..add(const CheckDriverPermissionsEvent()),
+            child: DriverPermissionSetup(
+              recoveringRide: recoveringRide,
+              child: DriverShell(enrolled: enrolled),
+            ),
+          ),
         RegistrationConfirmed() => Scaffold(
           appBar: AppBar(
             title: const Text('Registration complete'),

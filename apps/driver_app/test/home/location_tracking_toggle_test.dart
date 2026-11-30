@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:driver_app/home/widgets/location_tracking_toggle.dart';
+import 'package:driver_app/home/widgets/driver_readiness_panel.dart';
 import 'package:driver_app/rides/bloc/ride_management_bloc.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -12,6 +13,39 @@ class MockRides extends MockBloc<RideManagementEvent, RideManagementState>
     implements RideManagementBloc {}
 
 void main() {
+  for (final online in [true, false]) {
+    testWidgets(
+      'missing requirements ${online ? 'allow going offline' : 'block going online'}',
+      (tester) async {
+        final bloc = MockRides();
+        when(() => bloc.isOnline).thenReturn(online);
+        when(() => bloc.canChangeAvailability).thenReturn(true);
+        whenListen(
+          bloc,
+          const Stream<RideManagementState>.empty(),
+          initialState: online ? const Online() : const Offline(),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BlocProvider<RideManagementBloc>.value(
+                value: bloc,
+                child: const DriverOnlineReadiness(
+                  allowed: false,
+                  driverId: 'driver',
+                  child: LocationTrackingToggle(),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(
+          tester.widget<InkWell>(find.byType(InkWell)).onTap,
+          online ? isNotNull : isNull,
+        );
+      },
+    );
+  }
   for (final online in [true, false]) {
     testWidgets(
       'animates ${online ? 'going online' : 'going offline'} and disables taps',
@@ -32,7 +66,11 @@ void main() {
                 actions: [
                   BlocProvider<RideManagementBloc>.value(
                     value: bloc,
-                    child: const LocationTrackingToggle(),
+                    child: const DriverOnlineReadiness(
+                      allowed: true,
+                      driverId: 'driver',
+                      child: LocationTrackingToggle(),
+                    ),
                   ),
                 ],
               ),

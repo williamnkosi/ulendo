@@ -10,6 +10,8 @@ import 'package:driver_app/home/widgets/driver_offline_screen.dart';
 import 'package:driver_app/rides/bloc/ride_management_bloc.dart';
 import 'package:driver_app/rides/widgets/trip_action_feedback_banner.dart';
 
+import 'widgets/driver_readiness_panel.dart';
+
 /// A placeholder screen for the Home feature/tab.
 class DriverHomePage extends StatefulWidget {
   const DriverHomePage({super.key});
@@ -29,6 +31,7 @@ class _DriverHomePageState extends State<DriverHomePage> {
       body: Column(
         children: [
           const TripActionFeedbackBanner(),
+          const DriverReadinessPanel(),
           Expanded(
             child: BlocBuilder<RideManagementBloc, RideManagementState>(
               builder: (context, rideState) {

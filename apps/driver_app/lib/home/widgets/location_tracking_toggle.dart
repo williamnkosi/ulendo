@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:driver_app/rides/bloc/ride_management_bloc.dart';
 
+import 'driver_readiness_panel.dart';
+
 /// Shows acknowledged availability and progress while an update is pending.
 class LocationTrackingToggle extends StatelessWidget {
   const LocationTrackingToggle({super.key});
@@ -26,7 +28,10 @@ class LocationTrackingToggle extends StatelessWidget {
         final color = loading
             ? Theme.of(context).colorScheme.primary
             : (isOnline ? Colors.green : Colors.grey);
-        final enabled = !loading && bloc.canChangeAvailability;
+        final enabled =
+            !loading &&
+            bloc.canChangeAvailability &&
+            (isOnline || DriverOnlineReadiness.of(context)?.allowed == true);
 
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),

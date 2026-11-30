@@ -25,7 +25,10 @@ sealed class DriverRegistrationState with _$DriverRegistrationState {
     String message,
   ) = RegistrationFailure;
   const factory DriverRegistrationState.confirmed() = RegistrationConfirmed;
-  const factory DriverRegistrationState.ready() = RegistrationReady;
+  const factory DriverRegistrationState.ready({
+    @Default(false) bool recoveringRide,
+    @Default(true) bool enrolled,
+  }) = RegistrationReady;
 }
 
 class DriverRegistrationCubit extends Cubit<DriverRegistrationState> {
@@ -84,7 +87,10 @@ class DriverRegistrationCubit extends Cubit<DriverRegistrationState> {
       if (isClosed) return;
       emit(
         data.enrolled || data.hasActiveRide
-            ? const RegistrationReady()
+            ? RegistrationReady(
+                recoveringRide: data.hasActiveRide,
+                enrolled: data.enrolled,
+              )
             : RegistrationEditing(Map.unmodifiable(data.fields), data.step),
       );
     } catch (_) {

@@ -5,6 +5,7 @@ import 'package:ulendo_core/permissions/permissions_bloc.dart';
 import 'package:ulendo_core/services/permissions_service.dart';
 
 import '../bloc/ride_management_bloc.dart';
+import '../../home/widgets/driver_readiness_panel.dart';
 
 /// Persistent recovery controls leave the confirmed trip underneath them.
 class DriverRecoveryPanel extends StatefulWidget {
@@ -124,11 +125,15 @@ class _DriverRecoveryPanelState extends State<DriverRecoveryPanel>
                   child: const Text('GPS settings'),
                 ),
                 TextButton(
-                  onPressed: () => rides.add(
-                    rides.isOnline
-                        ? const RetryTrackingEvent()
-                        : const GoOnlineEvent(),
-                  ),
+                  onPressed:
+                      !rides.isOnline &&
+                          DriverOnlineReadiness.of(context)?.allowed != true
+                      ? null
+                      : () => rides.add(
+                          rides.isOnline
+                              ? const RetryTrackingEvent()
+                              : const GoOnlineEvent(),
+                        ),
                   child: Text(
                     rides.isOnline ? 'Retry tracking' : 'Retry going online',
                   ),

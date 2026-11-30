@@ -45,6 +45,7 @@ void main() {
   late StreamController<DriverSession> sessions;
   late RideManagementBloc bloc;
   late List<RideManagementState> observed;
+  late bool requirementsMet;
 
   Future<void> flush() async {
     for (var i = 0; i < 4; i++) {
@@ -79,6 +80,7 @@ void main() {
   }
 
   setUp(() async {
+    requirementsMet = true;
     location = MockLocation();
     presence = MockPresence();
     when(() => presence.start()).thenAnswer((_) async {});
@@ -125,6 +127,7 @@ void main() {
       rideManagementService: commands,
       sessionRepository: repository,
       presenceService: presence,
+      canGoOnline: () async => requirementsMet,
     );
     observed = [];
     bloc.stream.listen(observed.add);
@@ -647,6 +650,35 @@ void main() {
     expect(bloc.state, isA<Offline>());
     expect(bloc.canChangeAvailability, isTrue);
   });
+
+  test('readiness guard prevents online commands and tracking until requirements are met', () async {
+    requirementsMet = false;
+    await publish(null, status: DriverStatus.offline);
+    bloc.add(const GoOnlineEvent());
+    await flush();
+    expect(bloc.state, isA<RideManagementError>());
+    verifyNever(() => commands.goOnline());
+    verifyNever(
+      () => location.startLocationStreaming(
+        updateInterval: any(named: 'updateInterval'),
+      ),
+    );
+    requirementsMet = true;
+    bloc.add(const GoOnlineEvent());
+    await flush();
+    verify(() => commands.goOnline()).called(1);
+  });
+
+  test(
+    'going offline remains possible when readiness requirements are missing',
+    () async {
+      requirementsMet = false;
+      await publish(null, status: DriverStatus.available);
+      bloc.add(const GoOfflineEvent());
+      await flush();
+      verify(() => commands.goOffline()).called(1);
+    },
+  );
 
   test('going online shows loading immediately while GPS is pending', () async {
     final gps = Completer<void>();

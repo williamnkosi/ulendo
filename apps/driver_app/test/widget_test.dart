@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:driver_app/home/home_page.dart';
+import 'package:driver_app/home/driver_gps_cubit.dart';
+import 'package:driver_app/notifications/bloc/notification_hub_bloc.dart';
 import 'package:driver_app/home/widgets/generic_route_map.dart';
 import 'package:driver_app/rides/bloc/ride_management_bloc.dart';
 import 'package:driver_app/home/widgets/waiting_screen.dart';
@@ -24,9 +26,16 @@ class MockRides extends MockBloc<RideManagementEvent, RideManagementState>
 class MockPermissions extends MockBloc<PermissionsEvent, PermissionsState>
     implements PermissionsBloc {}
 
+class MockAlerts extends MockBloc<NotificationHubEvent, NotificationHubState>
+    implements NotificationHubBloc {}
+
+class MockGps extends MockCubit<DriverGpsState> implements DriverGpsCubit {}
+
 void main() {
   late MockRides rides;
   late MockPermissions permissions;
+  late MockAlerts alerts;
+  late MockGps gps;
 
   setUpAll(() {
     registerFallbackValue(const RetrySyncEvent());
@@ -38,6 +47,18 @@ void main() {
     when(() => rides.trackingWarning).thenReturn(warning);
     addTearDown(warning.dispose);
     permissions = MockPermissions();
+    alerts = MockAlerts();
+    gps = MockGps();
+    whenListen(
+      gps,
+      const Stream<DriverGpsState>.empty(),
+      initialState: const DriverGpsAvailable(),
+    );
+    whenListen(
+      alerts,
+      const Stream<NotificationHubState>.empty(),
+      initialState: const FCMReady(fcmToken: 'test-token'),
+    );
     when(() => rides.isOnline).thenReturn(false);
     when(() => rides.canChangeAvailability).thenReturn(false);
     whenListen(
@@ -59,6 +80,8 @@ void main() {
           providers: [
             BlocProvider<RideManagementBloc>.value(value: rides),
             BlocProvider<PermissionsBloc>.value(value: permissions),
+            BlocProvider<NotificationHubBloc>.value(value: alerts),
+            BlocProvider<DriverGpsCubit>.value(value: gps),
           ],
           child: const DriverHomePage(),
         ),
