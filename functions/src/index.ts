@@ -1,5 +1,6 @@
 export { onUserCreatedFunction } from "./users/on_user_created_trigger";
-export { registerDriverFunction } from "./users/register_driver_callable";
+export { registerDriverFunction, getDriverEnrollmentFunction,
+  saveDriverEnrollmentDraftFunction } from "./users/register_driver_callable";
 export { finishRideCompletionFunction } from "./rides/completion_helper";
 export { matchRequestedRideFunction, matchAvailableDriverFunction }
   from "./rides/retry_matching_trigger";
