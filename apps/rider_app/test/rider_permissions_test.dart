@@ -83,6 +83,7 @@ void main() {
       expect(find.text('Checking permissions…'), findsNothing);
       await tester.pump(const Duration(seconds: 8));
       expect(find.text('Settings'), findsOneWidget);
+      await tester.ensureVisible(find.text('Settings'));
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       expect(service.settingsCalls, 1);
@@ -120,6 +121,7 @@ void main() {
       await render(tester);
       permissions.add(const CheckRiderPermissionsEvent());
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Settings'));
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Unable to open Settings'), findsOneWidget);
@@ -136,11 +138,13 @@ void main() {
   ) async {
     service.failChecks = true;
     await render(tester);
+    await tester.ensureVisible(find.text('Check permissions'));
     await tester.tap(find.text('Check permissions'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Failed to check permissions'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     service.failChecks = false;
+    await tester.ensureVisible(find.text('Check permissions'));
     await tester.tap(find.text('Check permissions'));
     await tester.pumpAndSettle();
     expect(

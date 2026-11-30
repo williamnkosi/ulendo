@@ -7,6 +7,7 @@ import 'package:ulendo_core/user_data/user_data_state.dart';
 import '../home/trip_status_view.dart';
 import '../trip_management_bloc/index.dart';
 import '../user_data_form/user_data_form.dart';
+import '../user_data_form/profile_sign_out_button.dart';
 
 /// Profile recovery must never conceal an assigned ride or destroy a draft.
 class RiderProfileGate extends StatelessWidget {
@@ -78,6 +79,7 @@ class RiderProfileGate extends StatelessWidget {
                                                     ),
                                           child: const Text('Retry profile'),
                                         ),
+                                        const ProfileSignOutButton(),
                                       ],
                                     )
                                   : const CircularProgressIndicator(),

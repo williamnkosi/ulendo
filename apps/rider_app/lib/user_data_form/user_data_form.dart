@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:form_validator/form_validator.dart';
 import 'package:ulendo_core/ulendo_core.dart';
 import 'package:ulendo_models/ulendo_models.dart';
+
+import 'profile_validation.dart';
+import 'profile_sign_out_button.dart';
 
 class UserDataForm extends StatefulWidget {
   final UserModel? userProfile;
@@ -26,8 +28,6 @@ class _UserDataFormState extends State<UserDataForm> {
   final _lastNameController = TextEditingController();
   final _phoneNumberController = TextEditingController();
   bool _edited = false;
-
-  final _requiredValidator = ValidationBuilder().required('Required').build();
 
   @override
   void initState() {
@@ -89,7 +89,10 @@ class _UserDataFormState extends State<UserDataForm> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Complete Your Profile')),
+      appBar: AppBar(
+        title: const Text('Complete Your Profile'),
+        actions: const [ProfileSignOutButton()],
+      ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -135,7 +138,7 @@ class _UserDataFormState extends State<UserDataForm> {
                               decoration: const InputDecoration(
                                 labelText: 'First Name',
                               ),
-                              validator: _requiredValidator,
+                              validator: validateProfileName,
                             ),
                             const SizedBox(height: 14),
                             TextFormField(
@@ -146,7 +149,7 @@ class _UserDataFormState extends State<UserDataForm> {
                               decoration: const InputDecoration(
                                 labelText: 'Last Name',
                               ),
-                              validator: _requiredValidator,
+                              validator: validateProfileName,
                             ),
                             const SizedBox(height: 14),
                             TextFormField(
@@ -159,7 +162,7 @@ class _UserDataFormState extends State<UserDataForm> {
                               decoration: const InputDecoration(
                                 labelText: 'Phone Number',
                               ),
-                              validator: _requiredValidator,
+                              validator: validateProfilePhone,
                             ),
                             const SizedBox(height: 22),
                             if (state.status == UserDataStatus.failure)

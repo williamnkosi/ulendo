@@ -8,6 +8,7 @@ import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platf
     as maps;
 import 'package:mocktail/mocktail.dart';
 import 'package:rider_app/rider_shell/rider_profile_gate.dart';
+import 'package:rider_app/home/rider_permission_setup.dart';
 import 'package:rider_app/trip_management_bloc/index.dart';
 import 'package:rider_app/trip_management_bloc/trip_management_repository.dart';
 import 'package:ulendo_core/user_data/user_data_bloc.dart';
@@ -15,10 +16,13 @@ import 'package:ulendo_core/user_data/user_data_event.dart';
 import 'package:ulendo_core/user_data/user_data_repository.dart';
 import 'package:ulendo_core/user_data/user_data_state.dart';
 import 'package:ulendo_models/ulendo_models.dart';
+import 'package:ulendo_core/permissions/permissions_bloc.dart';
 
 class MockProfiles extends Mock implements UserDataRepository {}
 
 class MockTrips extends Mock implements TripManagementRepository {}
+
+class MockPermissions extends Mock implements PermissionsBloc {}
 
 class FakeMaps extends maps.GoogleMapsFlutterPlatform {
   @override
@@ -38,7 +42,7 @@ void main() {
     email: 'rider@example.test',
     firstName: 'Jane',
     lastName: 'Banda',
-    phoneNumber: '123',
+    phoneNumber: '0991234567',
   );
   const accepted = ActiveTrip(
     rideId: 'ride-123',
@@ -55,7 +59,10 @@ void main() {
   late UserDataBloc profile;
   late TripManagementBloc trip;
 
-  Future<void> render(WidgetTester tester) async {
+  Future<void> render(
+    WidgetTester tester, {
+    bool permissionsGranted = true,
+  }) async {
     await tester.binding.setSurfaceSize(const Size(800, 1100));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final previous = maps.GoogleMapsFlutterPlatform.instance;
@@ -72,7 +79,7 @@ void main() {
         uid: 'rider',
         firstName: 'Jane',
         lastName: 'Banda',
-        phoneNumber: '123',
+        phoneNumber: '0991234567',
         profileImageUrl: '',
       ),
     ).thenAnswer((_) async {});
@@ -84,6 +91,14 @@ void main() {
     profile = UserDataBloc(userDataRepository: repository)
       ..add(const UserDataLoaded('rider'));
     trip = TripManagementBloc(repository: rides);
+    final permissions = MockPermissions();
+    when(() => permissions.state).thenReturn(
+      permissionsGranted
+          ? const PermissionsRiderGranted()
+          : const PermissionsInitial(),
+    );
+    when(() => permissions.stream)
+        .thenAnswer((_) => const Stream<PermissionsState>.empty());
     addTearDown(() async {
       await profile.close();
       await trip.close();
@@ -97,11 +112,14 @@ void main() {
           providers: [
             BlocProvider.value(value: profile),
             BlocProvider.value(value: trip),
+            BlocProvider<PermissionsBloc>.value(value: permissions),
           ],
           child: const RiderProfileGate(
             userId: 'rider',
             email: 'rider@example.test',
-            child: Scaffold(body: Text('Rider home')),
+            child: RiderPermissionSetup(
+              child: Scaffold(body: Text('Rider home')),
+            ),
           ),
         ),
       ),
@@ -120,6 +138,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Complete Your Profile'), findsNothing);
+      expect(find.text('Sign out'), findsOneWidget);
       await tester.tap(find.text('Retry profile'));
       await tester.pump();
       await tester.runAsync(() async {
@@ -132,16 +151,34 @@ void main() {
     },
   );
 
+  testWidgets('invalid profile details do not start saving', (tester) async {
+    await render(tester);
+    profiles.add(incomplete);
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(1), '123');
+    await tester.enterText(fields.at(2), '   ');
+    await tester.enterText(fields.at(3), 'abc123');
+    await tester.ensureVisible(find.text('Save and Continue'));
+    await tester.tap(find.text('Save and Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a valid name'), findsOneWidget);
+    expect(find.text('Name is required'), findsOneWidget);
+    expect(find.text('Enter a phone number with 7–15 digits'), findsOneWidget);
+    expect(profile.state.status, UserDataStatus.incomplete);
+  });
+
   testWidgets('save failure retains edited details and supports another save', (
     tester,
   ) async {
     await render(tester);
     profiles.add(incomplete);
     await tester.pumpAndSettle();
+    expect(find.text('Sign out'), findsOneWidget);
     final fields = find.byType(TextFormField);
     await tester.enterText(fields.at(1), 'Jane');
     await tester.enterText(fields.at(2), 'Banda');
-    await tester.enterText(fields.at(3), '123');
+    await tester.enterText(fields.at(3), '0991234567');
     // Another profile snapshot must not overwrite a draft being edited.
     profiles.add(incomplete.copyWith(firstName: 'Server value'));
     await tester.pump();
@@ -152,7 +189,7 @@ void main() {
         uid: 'rider',
         firstName: 'Jane',
         lastName: 'Banda',
-        phoneNumber: '123',
+        phoneNumber: '0991234567',
         profileImageUrl: '',
       ),
     ).thenAnswer((_) => write.future);
@@ -171,13 +208,16 @@ void main() {
       tester.widget<TextFormField>(fields.at(2)).controller!.text,
       'Banda',
     );
-    expect(tester.widget<TextFormField>(fields.at(3)).controller!.text, '123');
+    expect(
+      tester.widget<TextFormField>(fields.at(3)).controller!.text,
+      '0991234567',
+    );
     when(
       () => repository.updateUser(
         uid: 'rider',
         firstName: 'Jane',
         lastName: 'Banda',
-        phoneNumber: '123',
+        phoneNumber: '0991234567',
         profileImageUrl: '',
       ),
     ).thenAnswer((_) async {});
@@ -191,7 +231,7 @@ void main() {
   testWidgets(
     'restored active ride remains visible through profile errors and incompleteness',
     (tester) async {
-      await render(tester);
+      await render(tester, permissionsGranted: false);
       pointers.add('ride-123');
       await tester.pump();
       expect(find.text('Loading your ride'), findsOneWidget);
@@ -200,6 +240,7 @@ void main() {
       snapshots.add(accepted);
       await tester.pump();
       expect(find.text('Driver on the way'), findsOneWidget);
+      expect(find.text('Set up ride permissions'), findsNothing);
       expect(find.text('Retry profile'), findsNothing);
       profiles.add(incomplete);
       await tester.pump();
@@ -223,14 +264,14 @@ void main() {
       final fields = find.byType(TextFormField);
       await tester.enterText(fields.at(1), 'Jane');
       await tester.enterText(fields.at(2), 'Banda');
-      await tester.enterText(fields.at(3), '123');
+      await tester.enterText(fields.at(3), '0991234567');
       final write = Completer<void>();
       when(
         () => repository.updateUser(
           uid: 'rider',
           firstName: 'Jane',
           lastName: 'Banda',
-          phoneNumber: '123',
+          phoneNumber: '0991234567',
           profileImageUrl: '',
         ),
       ).thenAnswer((_) => write.future);

@@ -82,6 +82,29 @@ checks do not establish launch readiness or locked-screen tracking reliability.
   deployed revision, environment, devices, results, and unresolved failures
   before closing this item. Repository commits alone do not prove deployment.
 
+## Deferred rider permission functionality
+
+Recorded on 2026-11-30 for ULENDO-20. Permission explanations and requests are
+implemented; the following functionality remains open for later work.
+
+- [ ] **Use rider device GPS to help select pickup.**
+  The rider app can request location access, but does not currently read device
+  GPS to populate pickup. Riders enter pickup and destination manually. The ride
+  map uses saved trip locations and the driver's position, so rider GPS is not
+  required to follow a ride. Add an explicit “Use my current location” action,
+  with permission rationale and handling for denied access, disabled location
+  services, and failed lookups. Preserve manual entry. Revisit requesting
+  location during setup while no device-location feature consumes it.
+
+- [ ] **Register rider devices for push notifications.**
+  The rider app can request notification access, but does not yet register the
+  rider's device with the backend for push alerts. Granting permission alone
+  does not deliver driver-arrival notifications. Add authenticated device-token
+  registration, token-refresh handling, account-switch/sign-out cleanup, and
+  backend delivery for the intended ride events. Verify delivery and navigation
+  on supported phones in foreground, background, and terminated states; preserve
+  in-app ride progress when notification access is denied.
+
 ## Deferred driver onboarding work
 
 - [ ] **Driver email verification — deferred until after MVP.**
