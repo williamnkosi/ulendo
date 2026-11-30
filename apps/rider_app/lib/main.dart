@@ -1,6 +1,6 @@
 import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -10,6 +10,7 @@ import 'package:ulendo_ui/ulendo_ui.dart';
 
 import 'app_router.dart';
 import 'firebase_options.dart';
+import 'session_gate.dart';
 
 /// Handle notifications when app is in background or terminated
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -23,12 +24,14 @@ Future<void> main() async {
   runZonedGuarded(
     () async {
       await dotenv.load(fileName: ".env");
-      await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
 
       // Setup background message handler before running the app
-      FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
-
-      await _validateCachedAuthSession();
+      FirebaseMessaging.onBackgroundMessage(
+        _firebaseMessagingBackgroundHandler,
+      );
 
       runApp(const MyApp());
     },
@@ -38,25 +41,6 @@ Future<void> main() async {
       print('STACK TRACE:\n$stackTrace');
     },
   );
-}
-
-Future<void> _validateCachedAuthSession() async {
-  final auth = FirebaseAuth.instance;
-  final user = auth.currentUser;
-
-  if (user == null) {
-    return;
-  }
-
-  try {
-    await user.reload();
-  } on FirebaseAuthException catch (e) {
-    if (e.code == 'user-not-found' ||
-        e.code == 'user-token-expired' ||
-        e.code == 'invalid-user-token') {
-      await auth.signOut();
-    }
-  }
 }
 
 class MyApp extends StatefulWidget {
@@ -94,6 +78,7 @@ class _MyAppState extends State<MyApp> {
       child: MaterialApp.router(
         theme: buildAppTheme(),
         routerConfig: _appRouter.router,
+        builder: (context, child) => RiderSessionGate(child: child!),
       ),
     );
   }
