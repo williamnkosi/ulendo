@@ -410,6 +410,23 @@ test("concurrent completion saves once and old retries preserve newer assignment
 });
 
 const { declineRide } = require("../../lib/rides/end_ride_helper");
+const { reserveRide } = require("../../lib/rides/reserve_ride_helper");
+
+test("12 simultaneous reservations create one ride and replay its ID without overwriting the route", async () => {
+  const input = { pickup: ride().pickup, dropoff: ride().dropoff };
+  const results = await Promise.all(Array.from({ length: 12 }, (_, index) =>
+    reserveRide("new-rider", input, index % 2 ? offlineDb : matchingDb)));
+  assert.equal(new Set(results.map((r) => r.rideId)).size, 1);
+  const id = results[0].rideId;
+  const current = await state();
+  assert.equal(current.riderState["new-rider"].activeRideId, id);
+  assert.equal(Object.values(current.active_rides).filter((r) => r.riderId === "new-rider").length, 1);
+  await assert.rejects(reserveRide("new-rider", {
+    ...input, dropoff: { ...input.dropoff, address: "Different" },
+  }, offlineDb), (error) => error.code === "failed-precondition");
+  assert.deepEqual((await state()).active_rides[id].dropoff, input.dropoff);
+});
+
 
 test("decline ends the offer and repeated declines preserve a new assignment", async () => {
   await matchDriver(ride(), matchingDb);
