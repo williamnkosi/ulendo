@@ -11,7 +11,7 @@ test("matching revalidates candidates and commits ride and driver together", asy
   });
   const available = (latitude) => ({
     identification: { name: "Jane Banda", vehicleMake: "Toyota", vehicleModel: "Corolla", vehicleColor: "Silver", plate: "ABC 123" },
-    status: "available", location: { latitude, longitude: 0, updatedAt: Date.now() },
+    status: "available", location: { latitude: latitude / 100, longitude: 0, updatedAt: Date.now() },
     fcmToken: "token-" + latitude, custom: { retained: true },
   });
   let state;

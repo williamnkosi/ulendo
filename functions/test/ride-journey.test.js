@@ -45,7 +45,7 @@ test("happy-path commands share one ride, archive it, and release participants",
       },
       async transaction(change) {
         assert.equal(path, "");
-        if (failCleanup) {
+        if (failCleanup && history["ride-1"]) {
           failCleanup = false;
           throw new Error("Cleanup response lost");
         }
