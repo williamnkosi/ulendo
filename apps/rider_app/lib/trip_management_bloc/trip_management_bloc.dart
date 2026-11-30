@@ -47,10 +47,22 @@ class TripManagementBloc
         await _loadOutcome(event.rideId, state.activeTrip, emit);
         return;
       }
+      if (trip == null) {
+        // A restored pointer can outlive its live record. Keep the ride ID
+        // until its outcome is verified, but never strand the rider loading.
+        emit(
+          TripError(
+            message:
+                'Ride details are unavailable. Retry to confirm your ride.',
+            canRetryOutcome: true,
+            rideId: event.rideId,
+            trip: state.activeTrip,
+          ),
+        );
+        return;
+      }
       emit(
-        trip == null
-            ? TripLoading(rideId: event.rideId)
-            : _cancelPending && trip.status.canCancel
+        _cancelPending && trip.status.canCancel
             ? TripCancelling(trip: trip)
             : TripManagementState.fromTrip(trip),
       );

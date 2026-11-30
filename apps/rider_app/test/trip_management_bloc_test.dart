@@ -261,10 +261,11 @@ void main() {
   test('missing live data does not imply completion', () async {
     await assign();
     await snapshot(trip(RideStatus.inProgress));
-    final missing = bloc.stream.firstWhere((s) => s is TripLoading);
+    final missing = bloc.stream.firstWhere((s) => s is TripError);
     trips.add(null);
     await missing;
-    expect(bloc.state.activeTrip, isNull);
+    expect(bloc.state.activeTrip?.status, RideStatus.inProgress);
+    expect((bloc.state as TripError).canRetryOutcome, isTrue);
     expect(bloc.state.activeRideId, 'ride-123');
     final cleared = bloc.stream.firstWhere((s) => s is TripCompleted);
     pointers.add(null);
@@ -274,6 +275,53 @@ void main() {
     bloc.add(const DismissTripCompletionEvent());
     await dismissed;
     expect(bloc.state.activeRideId, isNull);
+  });
+
+  test(
+    'restored missing ride exposes retry and recovers saved completion',
+    () async {
+      await assign();
+      final missing = bloc.stream.firstWhere((s) => s is TripError);
+      trips.add(null);
+      await missing;
+      expect(bloc.state.activeRideId, 'ride-123');
+      expect((bloc.state as TripError).canRetryOutcome, isTrue);
+      final completed = bloc.stream.firstWhere((s) => s is TripCompleted);
+      bloc.add(const RetryTripOutcomeEvent());
+      await completed;
+      final dismissed = bloc.stream.firstWhere((s) => s is TripInitial);
+      bloc.add(const DismissTripCompletionEvent());
+      await dismissed;
+      expect(bloc.state.activeRideId, isNull);
+    },
+  );
+
+  test('missing ride retry remains available after failure and recovers a live trip', () async {
+    await assign();
+    final missing = bloc.stream.firstWhere((s) => s is TripError);
+    trips.add(null);
+    await missing;
+    when(() => repository.getCompletedTrip(rideId: 'ride-123'))
+        .thenThrow(StateError('Offline'));
+    final failed = bloc.stream.firstWhere(
+      (s) => s is TripError && s.message.contains('Unable to confirm'),
+    );
+    bloc.add(const RetryTripOutcomeEvent());
+    await failed;
+    expect((bloc.state as TripError).canRetryOutcome, isTrue);
+    expect(bloc.state.activeRideId, 'ride-123');
+    bloc.add(request);
+    await Future<void>.delayed(Duration.zero);
+    verifyNever(() => repository.requestTrip(pickup: pickup, dropoff: dropoff));
+    final restored = trip(RideStatus.accepted);
+    when(() => repository.getTrip(rideId: 'ride-123'))
+        .thenAnswer((_) async => restored);
+    when(() => repository.watchTrip(rideId: 'ride-123'))
+        .thenAnswer((_) => Stream.value(restored));
+    final accepted = bloc.stream.firstWhere((s) => s is TripAccepted);
+    bloc.add(const RetryTripOutcomeEvent());
+    await accepted;
+    expect(bloc.state.activeTrip, restored);
   });
 
   test(

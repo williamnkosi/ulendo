@@ -6,6 +6,13 @@ checks do not establish launch readiness or locked-screen tracking reliability.
 
 ## Open launch items
 
+- [ ] **Verify offer-expiry cleanup timing for the pilot.**
+  Offers have a 20-second acceptance deadline, while scheduled cleanup runs
+  once per minute. Expired offers must remain unacceptable, but releasing the
+  driver and trying another driver can lag behind the displayed deadline.
+  Verify the actual delay and make the UI consistent with it. Record whether
+  the pilot accepts this limitation; tighter scheduling can follow later.
+
 - [ ] **Deploy and verify backend ride recovery and matching changes.**
   Implemented locally: atomic rider reservation, same-route active-request
   retries, durable completion work with trigger/scheduled recovery, owner-only
@@ -23,6 +30,9 @@ checks do not establish launch readiness or locked-screen tracking reliability.
   are retained, so agree on retention and archival before automated deletion.
   Active requests are deduplicated, but retries after a trip has ended need a
   durable client request-ID contract to distinguish them from a new request.
+  Treat this retry protection separately from the later scaling redesign:
+  before unattended use, verify that a delayed retry cannot accidentally book
+  another ride after the original trip ends.
 
 - [ ] **Remove placeholder fare, distance, duration, and earnings figures.**
   The driver offer currently displays `8.2 km`, `15 mins`, and `KES 450` in
@@ -95,6 +105,11 @@ checks do not establish launch readiness or locked-screen tracking reliability.
 
 ## Deferred device verification
 
+This verification remains outstanding, not evidence that background operation
+works. Complete it before launch if normal use includes locked screens or
+background operation. A supervised foreground-only demo must explicitly retain
+that restriction.
+
 - [ ] **Verify active-trip tracking on real phones with the screen locked and
   the app in the background.**
   Tracking code exists, but reliable background operation has not been
@@ -107,6 +122,18 @@ checks do not establish launch readiness or locked-screen tracking reliability.
 
 ## Reliability work already addressed in code
 
+- ULENDO-18: released driver offers no longer require reading the rider's
+  continuing search. Drivers recover availability and can receive another offer;
+  late decline replies cannot replace a newer offer. Commit `eec879f`.
+- ULENDO-18: missing rider snapshots expose outcome retry instead of indefinite
+  loading, retain the ride identity, and recover live or completed trips after
+  retry. Commit `797abbb`.
+  Verification: 122 driver tests and 135 rider tests passed. Rider analysis
+  reported 16 informational findings; driver analysis reported 46 informational
+  findings, with no warnings or errors. Logs: `.cache/driver-trip-sync/ulendo18-tests-final.log`,
+  `.cache/driver-trip-sync/ulendo18-analyze.log`,
+  `.cache/rider-search-timeout/ulendo18-tests.log`, and
+  `.cache/rider-search-timeout/ulendo18-analyze.log`.
 - Active-trip recovery, synchronization, rider cancellation, and offer expiry.
 - Trip action loading, repeated-tap protection, safe retries, and duplicate
   transition protection; route failures do not block trip actions.

@@ -142,23 +142,60 @@ void main() {
     RideStatus.expired,
     RideStatus.declined,
   ]) {
-    test(
-      '$outcome closes an offer even when the pointer clears first',
-      () async {
-        await publish(trip(RideStatus.offered), status: DriverStatus.offered);
-        when(() => repository.getEndedTrip('ride-123'))
-            .thenAnswer((_) async => trip(outcome));
-        await publish(null, status: DriverStatus.available);
-        expect(bloc.state, RideEnded(outcome));
-        bloc.add(const AcceptRideEvent());
-        await flush();
-        verifyNever(() => commands.acceptRide(any()));
-        bloc.add(const DismissEndedEvent());
-        await flush();
-        expect(bloc.state, isA<Online>());
-      },
-    );
+    test('$outcome remains visible after the assignment clears', () async {
+      await publish(trip(outcome), status: DriverStatus.offered);
+      await publish(null, status: DriverStatus.available);
+      expect(bloc.state, RideEnded(outcome));
+      bloc.add(const AcceptRideEvent());
+      await flush();
+      verifyNever(() => commands.acceptRide(any()));
+      bloc.add(const DismissEndedEvent());
+      await flush();
+      expect(bloc.state, isA<Online>());
+    });
   }
+
+  test('released expired offer resumes availability without reading the reassigned ride', () async {
+    when(() => repository.getEndedTrip(any()))
+        .thenThrow(StateError('Permission denied after reassignment'));
+    await publish(trip(RideStatus.offered), status: DriverStatus.offered);
+    await publish(null, status: DriverStatus.available);
+    expect(bloc.state, isA<Online>());
+    expect(bloc.canChangeAvailability, isTrue);
+    verifyNever(() => repository.getEndedTrip(any()));
+    bloc.add(const AcceptRideEvent());
+    await flush();
+    verifyNever(() => commands.acceptRide(any()));
+    await publish(
+      trip(RideStatus.offered, id: 'ride-next'),
+      status: DriverStatus.offered,
+    );
+    expect((bloc.state as RideOffered).notification.rideId, 'ride-next');
+  });
+
+  test(
+    'decline release resumes availability before a delayed command reply',
+    () async {
+      final reply = Completer<void>();
+      when(() => commands.declineRide(any())).thenAnswer((_) => reply.future);
+      when(() => repository.getEndedTrip(any()))
+          .thenThrow(StateError('Permission denied after reassignment'));
+      await publish(trip(RideStatus.offered), status: DriverStatus.offered);
+      bloc.add(const DeclineRideEvent());
+      await flush();
+      await publish(null, status: DriverStatus.available);
+      expect(bloc.state, isA<Online>());
+      expect(bloc.canChangeAvailability, isTrue);
+      verifyNever(() => repository.getEndedTrip(any()));
+      await publish(
+        trip(RideStatus.offered, id: 'ride-next'),
+        status: DriverStatus.offered,
+      );
+      reply.complete();
+      await flush();
+      expect((bloc.state as RideOffered).notification.rideId, 'ride-next');
+    },
+  );
 
   test(
     'decline submits once, blocks acceptance, and waits for the backend',
