@@ -24,19 +24,33 @@ class FirebaseDeviceTokenService implements DeviceTokenService {
         };
 
   @override
-  Stream<String> get refreshes => _messaging.onTokenRefresh;
+  Stream<String> get refreshes => _messaging.onTokenRefresh.asyncMap((
+    token,
+  ) async {
+    if (!await _ready()) {
+      // Surface optional unavailability through the lifecycle's stream handler.
+      // asyncMap preserves event order and continues after this event's error.
+      throw StateError('Notification registration is unavailable');
+    }
+    return token;
+  });
 
-  @override
-  Future<String?> acquire() async {
-    if (platform == null) return null;
+  Future<bool> _ready() async {
+    if (platform == null) return false;
     final settings = await _messaging.getNotificationSettings();
     if (settings.authorizationStatus != AuthorizationStatus.authorized &&
         settings.authorizationStatus != AuthorizationStatus.provisional) {
-      return null;
+      return false;
     }
     if (platform == 'ios' && await _messaging.getAPNSToken() == null) {
-      return null;
+      return false;
     }
+    return true;
+  }
+
+  @override
+  Future<String?> acquire() async {
+    if (!await _ready()) return null;
     return _messaging.getToken();
   }
 

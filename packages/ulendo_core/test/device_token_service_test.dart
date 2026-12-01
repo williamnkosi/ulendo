@@ -82,6 +82,78 @@ void main() {
     verifyNever(() => messaging.requestPermission());
   });
 
+  test(
+    'refresh readiness failures recover without prompting or token acquisition',
+    () async {
+      final refreshes = StreamController<String>.broadcast(sync: true);
+      when(() => messaging.onTokenRefresh).thenAnswer((_) => refreshes.stream);
+      final accepted = <String>[];
+      final failures = <Object>[];
+      final subscription = tokens.refreshes.listen(
+        accepted.add,
+        onError: failures.add,
+      );
+      addTearDown(() async {
+        await subscription.cancel();
+        await refreshes.close();
+      });
+      when(() => settings.authorizationStatus)
+          .thenReturn(AuthorizationStatus.notDetermined);
+      refreshes.add('unrequested');
+      for (var i = 0; i < 12; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(accepted, isEmpty);
+      expect(failures, hasLength(1));
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      when(() => settings.authorizationStatus)
+          .thenReturn(AuthorizationStatus.authorized);
+      when(() => messaging.getAPNSToken()).thenAnswer((_) async => null);
+      refreshes.add('apns-pending');
+      for (var i = 0; i < 12; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(accepted, isEmpty);
+      expect(failures, hasLength(2));
+      when(() => messaging.getAPNSToken()).thenAnswer((_) async => 'ready');
+      refreshes.add('latest');
+      for (var i = 0; i < 12; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(accepted, ['latest']);
+      verifyNever(() => messaging.getToken());
+      verifyNever(() => messaging.requestPermission());
+    },
+  );
+
+  test('delayed refresh readiness preserves order and cancellation', () async {
+    final refreshes = StreamController<String>.broadcast(sync: true);
+    when(() => messaging.onTokenRefresh).thenAnswer((_) => refreshes.stream);
+    final ready = Completer<NotificationSettings>();
+    when(() => messaging.getNotificationSettings())
+        .thenAnswer((_) => ready.future);
+    final accepted = <String>[];
+    final subscription = tokens.refreshes.listen(accepted.add);
+    refreshes.add('older');
+    refreshes.add('newer');
+    ready.complete(settings);
+    for (var i = 0; i < 12; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(accepted, ['older', 'newer']);
+    final pending = Completer<NotificationSettings>();
+    when(() => messaging.getNotificationSettings())
+        .thenAnswer((_) => pending.future);
+    refreshes.add('cancelled');
+    await subscription.cancel();
+    pending.complete(settings);
+    for (var i = 0; i < 12; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(accepted, ['older', 'newer']);
+    await refreshes.close();
+  });
+
   test('refresh cannot bypass denied consent in a live session', () async {
     final refreshes = StreamController<String>.broadcast(sync: true);
     final registrations = _Registrations();
