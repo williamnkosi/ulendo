@@ -47,6 +47,15 @@ rejection with `--no-accepted`. Until observed, acceptance is null. This event m
 arrive after the pipeline finishes. Keep a stable task ID across revision runs;
 different task types, such as architecture reviews and features, need distinct IDs.
 
+Before any agent dispatch, enforce AGENTS.md's
+stage checkpoint gate. Record a stage invalidation using a stage event with
+`--result blocked --reason 'Checkpoint invalidated: specific reason and affected inputs'`. Completed
+stages reused on resume are not new executions or additional passes. Recovery
+continues in the existing run directory; if a blocked finish already exists,
+append actual recovery events but retain that finish as historical. Report the
+recovered outcome in the checkpoint and chat; the current metrics schema does not
+support reopening a finished run, so its status remains the earlier blocked result.
+
 The scorecard deduplicates tasks across retries and uses the earliest observed
 review for first-pass approval. Checks are execution counts. Blocked and skipped
 checks are reported separately and never count as passes. Time is elapsed wall

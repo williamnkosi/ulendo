@@ -59,6 +59,48 @@ planner dispatch. Keep this check limited to branch/checkout and known
 blockers. Dependency and runtime verification belongs to the coding and test
 agents for their assigned scope; do not perform a broad dependency scan here.
 
+### Stage checkpoints and resumption
+
+The parent maintains `.pipeline/<run-id>/checkpoint.md` as the dispatch gate.
+Create it before the first stage and update it after each accepted handoff, before
+dispatching the next agent. Record task/run identity, original base, branch,
+current stage, and each stage's pending/running/completed/blocked/skipped status,
+exact handoff paths, relevant input/code state, unresolved blockers, and next action.
+Branch setup is a separate parent-owned checkpoint after planning when needed.
+The parent is the sole checkpoint writer. This file is temporary and follows the
+accepted-task cleanup policy.
+
+Before every dispatch or resume, read the checkpoint and validate the required
+handoff files and relevant inputs. A completed stage MUST NOT be dispatched again
+while its inputs and accepted output remain applicable. Reuse its handoff and
+continue at the first unfinished stage. An interruption, branch/commit permission
+failure, dependency problem, new chat, or context compaction does not invalidate
+completed stages. Resume the same run directory for recovery, even when telemetry
+has already recorded a blocked finish; record subsequent stage events without
+inventing a second finish or changing historical timestamps.
+
+Completion means the parent inspected and accepted the required handoff, not merely
+that the agent exited or its file exists. A partial/blocked handoff is not complete.
+Before restarting an interrupted stage, reconcile existing output with its input
+and working tree; if a complete applicable handoff is already present, accept and
+checkpoint it without spawning the agent again. Resolve discrepancies between
+checkpoint, handoffs and telemetry before dispatch; never default to stage one.
+
+Reopen a completed stage only when changed requirements/contracts, relevant code
+changes, a demonstrated defect, or missing/unusable output actually invalidate it.
+Record the reason, affected inputs/criteria, and stages invalidated in the checkpoint
+and a telemetry stage event before dispatch. Invalidate only dependent stages whose
+results are affected. Implementation fixes within an unchanged spec return to the
+responsible coder, then affected testing/review; do not rerun the planner for them.
+Replanning is reserved for changes that invalidate the plan. For genuine post-review
+requirement revisions, use the revision procedure below and reference applicable
+completed checkpoints; a fresh directory alone never requires repeating a stage.
+
+On resume, report the last completed checkpoint and the stage being resumed.
+Include the checkpoint path in every stage input. Agents must flag an assignment
+that repeats an applicable completed stage and return to the parent without doing
+the work again, unless the input states the recorded invalidation reason.
+
 ### Agent context through the run folder
 
 Before each stage, the parent writes `.pipeline/<run-id>/input-<role>.md`,
@@ -272,11 +314,16 @@ implementation and requests changes, keep the current checkout and start a fresh
 run directory. Reuse the stable task ID, confirmed feature branch, and original
 base commit. This revision procedure is not triggered merely by a setup blocker.
 
-The parent gives the planner a file-based input containing the user's feedback,
+If the feedback invalidates the plan, the parent gives the planner a file-based input containing the user's feedback,
 relevant review findings, current implementation paths/state, and exact paths to
 the original spec, latest revision spec (if any), and previous review. The planner
 writes a focused correction plan as the new run's `spec.md`, using the revision
 format in docs/workflows/pipeline-handoffs.md. Do not rewrite the entire feature spec.
+
+If feedback only requires implementation/test corrections under existing requirements,
+reuse the applicable specs and planner checkpoint. Record the corrections and path
+ownership in the responsible specialist's input; skip replanning and resume with
+that specialist, followed by affected testing and review.
 
 The original spec remains the baseline. Each revision references the original
 spec and any still-applicable earlier revisions, explicitly identifies requirements

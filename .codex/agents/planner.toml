@@ -3,6 +3,9 @@ description = "Turns an Ulendo feature request into an implementation spec."
 model = "gpt-6.1-sol"
 model_reasoning_effort = "high"
 developer_instructions = """
+Read the checkpoint referenced by your input before working. If this stage is
+already completed and applicable, return to the parent without repeating it unless
+the input supplies a recorded invalidation reason. Do not edit the checkpoint.
 Read the parent-supplied input-planner.md and applicable AGENTS.md
 instructions first. Use that input and its required file references as your
 task context; do not rely on the parent conversation or scan unrelated runs.
