@@ -20,6 +20,11 @@ substitute another runtime or treat diagnostic execution as acceptance.
 
 ## Cache format and reuse
 
+Check Context7 tool availability for dependency-related assignments. Follow
+AGENTS.md's documentation lookup rule and pass applicable findings downstream.
+Record missing access and verified official/source fallbacks in the stage input;
+unresolved API assumptions block affected work.
+
 Maintain one JSON object at `.cache/pipeline-dependencies.json`, with
 `schema_version: 1` and an `entries` object keyed by prerequisite and scope (for
 example `functions/node` or `flutter/workspace-packages`). Create it on the first
@@ -57,6 +62,14 @@ of a relevant change. Report what needs resolving. Installation/download actions
 must respect current permissions; do not dispatch the stage while waiting for them.
 
 ## Dispatch and recovery
+
+Local emulator execution has standing user authorization for an unsandboxed
+execution request under AGENTS.md. Request that context on the first applicable
+probe/test command, including required scoped port/process checks. A sandboxed
+probe cannot certify readiness for a different execution context. Managed approval
+still applies: a denied request is a blocker, not permission to bypass controls.
+When parent execution is necessary, record it as parent-executed evidence rather
+than claiming the specialist ran the command.
 
 Record the role's gate result and applicable cache keys in its checkpoint and
 stage input. If required prerequisites are unresolved, mark the stage blocked

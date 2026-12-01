@@ -75,6 +75,50 @@ credentials or environment dumps. Each stage input references its applicable
 dependency entries and gate result. Agents report newly discovered requirements
 to the parent, who updates and rechecks the gate before work continues.
 
+### Emulator execution authorization
+
+The user authorizes running this project's local emulator checks outside the
+sandbox, including `npm --prefix functions run test:emulators` and its equivalent
+from `functions/`. Request `require_escalated` on the first execution rather than
+first attempting a known sandbox-restricted run. This authorization also covers
+scoped local port/process readiness and teardown checks required by that harness.
+Agents with an escalation-capable tool should request it directly. If a specialist
+cannot obtain that execution context, preserve its checkpoint and hand the exact
+command, cwd, non-secret environment requirements and evidence destination to the
+parent for approved execution; do not restart earlier agents.
+
+This is standing user authorization, not a mechanism to bypass tool approval or
+managed policies. Record the actual granted execution context in the dependency
+log; if escalation is denied or unavailable, report the gate as blocked. Do not
+infer full access from this text or mark checks passed without execution. Scope
+remains local emulator testing and cleanup, not production deployment, unrelated
+commands, or global sandbox disablement. Keep artifacts inside the project and
+never record inherited credentials in logs.
+
+### Context7 before dependency use
+
+All agents and the parent must consult the Context7 plugin before relying on
+third-party library, SDK, framework, CLI or service APIs in plans, implementation,
+configuration, tests or review findings. Inspect local manifests/lockfiles for the
+applicable version, resolve the library with `resolve_library_id`, then use
+`query_docs` for the specific topic. Prefer version-matched documentation; do not
+assume latest examples apply. Never send secrets or proprietary code in queries.
+
+Check retrieved guidance against installed types/source and project constraints
+when versions differ or behavior is unclear. Never invent API signatures, options
+or compatibility claims. If Context7 is unavailable or lacks relevant coverage,
+report the gap and use official version-matched documentation or installed package
+source as a disclosed fallback. If still unverified, block the affected decision
+and report it to the parent while continuing independent work.
+
+Record library/version, Context7 ID, topic, relevant source links and conclusion
+or fallback/gap concisely in the applicable spec/handoff. Reuse directly applicable
+findings passed from earlier stages instead of repeating identical queries; look
+up new topics or changed versions. The parent checks Context7 availability in the
+dependency gate and passes findings downstream. Documentation is not proof of
+installation or successful execution. Keep findings in existing run reports, not
+a separate growing archive; accepted-task cleanup applies.
+
 ### Stage checkpoints and resumption
 
 The parent maintains `.pipeline/<run-id>/checkpoint.md` as the dispatch gate.
