@@ -198,5 +198,22 @@ void main() {
       ),
     );
     expect(registration.status, DeviceRegistrationStatus.unavailable);
+    when(() => settings.authorizationStatus)
+        .thenReturn(AuthorizationStatus.authorized);
+    refreshes.add('refreshed-after-consent');
+    for (var i = 0; i < 12; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    verify(
+      () => registrations.register(
+        uid: 'A',
+        token: 'refreshed-after-consent',
+        registrationId: any(named: 'registrationId'),
+        platform: 'android',
+        previousToken: null,
+      ),
+    ).called(1);
+    expect(registration.status, DeviceRegistrationStatus.registered);
+    verifyNever(() => messaging.requestPermission());
   });
 }
