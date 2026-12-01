@@ -5,6 +5,7 @@ import 'package:rider_app/activity/activity_page.dart';
 import 'package:rider_app/home/home_page.dart';
 
 import 'rider_profile_gate.dart';
+import 'rider_registration_signals.dart';
 
 import 'package:rider_app/trip_management_bloc/index.dart';
 import 'package:rider_app/trip_management_bloc/trip_management_repository.dart';
@@ -64,13 +65,9 @@ class _RiderShellState extends State<RiderShell> {
               TripManagementBloc(repository: TripManagementRepositoryImpl()),
         ),
       ],
-      child: BlocListener<PermissionsBloc, PermissionsState>(
-        listener: (context, state) {
-          if (state is PermissionsSuccess || state is PermissionsRiderGranted) {
-            // Optional in standalone widget tests; production owns one instance.
-            RepositoryProvider.of<RiderDeviceRegistration?>(context)?.retry();
-          }
-        },
+      child: RiderRegistrationPermissionListener(
+        onRetry: () =>
+            RepositoryProvider.of<RiderDeviceRegistration?>(context)?.retry(),
         child: RiderProfileGate(
           userId: uid,
           email: widget.email,

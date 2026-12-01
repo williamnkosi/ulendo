@@ -12,6 +12,7 @@ import 'package:ulendo_ui/ulendo_ui.dart';
 import 'app_router.dart';
 import 'firebase_options.dart';
 import 'session_gate.dart';
+import 'rider_shell/rider_registration_signals.dart';
 
 /// Handle notifications when app is in background or terminated
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -51,7 +52,7 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
+class _MyAppState extends State<MyApp> {
   late final RiderAppRouter _appRouter;
   late final RiderDeviceRegistration _registration;
   late final AuthRepository _authRepository;
@@ -71,18 +72,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       firebaseAuth: auth,
       beforeSignOut: _registration.prepareForSignOut,
     );
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _registration.retry();
   }
 
   @override
   void dispose() {
     _appRouter.dispose();
-    WidgetsBinding.instance.removeObserver(this);
     unawaited(_registration.dispose());
     super.dispose();
   }
@@ -105,10 +99,13 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         child: MaterialApp.router(
           theme: buildAppTheme(),
           routerConfig: _appRouter.router,
-          builder: (context, child) => RiderSessionGate(
-            authRepository: _authRepository,
-            onValidated: _registration.start,
-            child: child!,
+          builder: (context, child) => RiderRegistrationResumeListener(
+            onRetry: _registration.retry,
+            child: RiderSessionGate(
+              authRepository: _authRepository,
+              onValidated: _registration.start,
+              child: child!,
+            ),
           ),
         ),
       ),
