@@ -214,6 +214,57 @@ void main() {
     await settle();
     expect(api.writes, ['A:one', 'B:new']);
   });
+  test(
+    'A to null to B to C while invalidation waits acquires only C',
+    () async {
+      registration.start();
+      await settle();
+      final deletion = Completer<void>();
+      tokens.invalidate = () => deletion.future;
+      uid = null;
+      auth.add(null);
+      await settle();
+      uid = 'B';
+      auth.add(uid);
+      uid = 'C';
+      auth.add(uid);
+      tokens.get = () async => 'fresh';
+      expect(api.writes, ['A:one']);
+      deletion.complete();
+      await settle();
+      expect(api.writes, ['A:one', 'C:fresh']);
+      expect(tokens.deletions, 1);
+    },
+  );
+  test(
+    'successful refresh removes every ambiguously committed token',
+    () async {
+      api.afterWrite = () async => throw StateError('lost acknowledgement');
+      registration.start();
+      await settle();
+      tokens.events.add('two');
+      await settle();
+      api.afterWrite = null;
+      tokens.events.add('three');
+      await settle();
+      expect(api.records, {'other-device': 'A', 'three': 'A'});
+      expect(api.removals, ['A:one', 'A:two']);
+      expect(registration.status, DeviceRegistrationStatus.registered);
+    },
+  );
+  test('sign out during acquisition suppresses the acquired token', () async {
+    final pending = Completer<String?>();
+    tokens.get = () => pending.future;
+    registration.start();
+    await settle();
+    final cleanup = registration.prepareForSignOut('A');
+    tokens.events.add('late-refresh');
+    pending.complete('late-acquisition');
+    await cleanup;
+    await settle();
+    expect(api.writes, isEmpty);
+    expect(tokens.deletions, 1);
+  });
   test('null token and acquisition and stream errors recover', () async {
     tokens.get = () async => null;
     registration.start();
