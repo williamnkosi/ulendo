@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -50,35 +51,66 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> {
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   late final RiderAppRouter _appRouter;
+  late final RiderDeviceRegistration _registration;
+  late final AuthRepository _authRepository;
 
   @override
   void initState() {
     super.initState();
     _appRouter = RiderAppRouter();
+    final auth = FirebaseAuth.instance;
+    _registration = RiderDeviceRegistration(
+      tokens: FirebaseDeviceTokenService(),
+      registrations: FirebaseDeviceRegistrationRepository(),
+      currentUid: () => auth.currentUser?.uid,
+      authChanges: auth.authStateChanges().map((user) => user?.uid),
+    );
+    _authRepository = AuthRepository(
+      firebaseAuth: auth,
+      beforeSignOut: _registration.prepareForSignOut,
+    );
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _registration.retry();
   }
 
   @override
   void dispose() {
     _appRouter.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_registration.dispose());
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return MultiBlocProvider(
+    return MultiRepositoryProvider(
       providers: [
-        BlocProvider<AuthBloc>(
-          create: (_) =>
-              AuthBloc(authRepository: AuthRepository())
-                ..add(const AuthStarted()),
-        ),
+        RepositoryProvider<AuthRepository>.value(value: _authRepository),
+        RepositoryProvider<RiderDeviceRegistration>.value(value: _registration),
       ],
-      child: MaterialApp.router(
-        theme: buildAppTheme(),
-        routerConfig: _appRouter.router,
-        builder: (context, child) => RiderSessionGate(child: child!),
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider<AuthBloc>(
+            create: (_) =>
+                AuthBloc(authRepository: _authRepository)
+                  ..add(const AuthStarted()),
+          ),
+        ],
+        child: MaterialApp.router(
+          theme: buildAppTheme(),
+          routerConfig: _appRouter.router,
+          builder: (context, child) => RiderSessionGate(
+            authRepository: _authRepository,
+            onValidated: _registration.start,
+            child: child!,
+          ),
+        ),
       ),
     );
   }

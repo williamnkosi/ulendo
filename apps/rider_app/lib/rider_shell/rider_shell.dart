@@ -64,26 +64,37 @@ class _RiderShellState extends State<RiderShell> {
               TripManagementBloc(repository: TripManagementRepositoryImpl()),
         ),
       ],
-      child: RiderProfileGate(
-        userId: uid,
-        email: widget.email,
-        child: RiderPermissionSetup(
-          child: Scaffold(
-            body: _generatePage(),
-            bottomNavigationBar: BottomNavigationBar(
-              currentIndex: _selectedIndex,
-              onTap: (value) => setState(() => _selectedIndex = value),
-              items: const [
-                BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
-                BottomNavigationBarItem(
-                  icon: Icon(Icons.local_activity_rounded),
-                  label: 'Activity',
-                ),
-                BottomNavigationBarItem(
-                  icon: Icon(Icons.account_circle),
-                  label: 'Account',
-                ),
-              ],
+      child: BlocListener<PermissionsBloc, PermissionsState>(
+        listener: (context, state) {
+          if (state is PermissionsSuccess || state is PermissionsRiderGranted) {
+            // Optional in standalone widget tests; production owns one instance.
+            RepositoryProvider.of<RiderDeviceRegistration?>(context)?.retry();
+          }
+        },
+        child: RiderProfileGate(
+          userId: uid,
+          email: widget.email,
+          child: RiderPermissionSetup(
+            child: Scaffold(
+              body: _generatePage(),
+              bottomNavigationBar: BottomNavigationBar(
+                currentIndex: _selectedIndex,
+                onTap: (value) => setState(() => _selectedIndex = value),
+                items: const [
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.home),
+                    label: 'Home',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.local_activity_rounded),
+                    label: 'Activity',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.account_circle),
+                    label: 'Account',
+                  ),
+                ],
+              ),
             ),
           ),
         ),
