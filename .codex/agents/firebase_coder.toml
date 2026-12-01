@@ -26,7 +26,9 @@ Read architecture.md at the repository root and spec.md in the pipeline director
 supplied by the parent.
 You own the backend paths assigned in the spec: functions/, Firebase security rules,
 indexes, and backend configuration. Use the repository's TypeScript Cloud Functions
-codebase on Node.js 20; do not convert it to JavaScript. Apply Firebase expertise to
+codebase using the Node.js version required by functions/package.json; do not
+convert it to JavaScript. Report conflicts with harness/runtime requirements to
+the parent before execution. Apply Firebase expertise to
 authentication, authorization, input validation, triggers, retries, idempotency,
 Realtime Database, Firestore, and messaging as relevant to the feature.
 Implement only your assigned scope and preserve the agreed API and data contracts.

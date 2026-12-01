@@ -10,7 +10,7 @@
 
 - Run `flutter pub get` at the root to resolve workspace dependencies. Run `dart run melos run run:rider` or `dart run melos run run:driver` with a simulator, emulator, or device available.
 - From the target app directory, run `flutter build apk` for Android or `flutter build ios` for iOS on macOS with Xcode.
-- In `functions/`, use Node.js 20 and run `npm ci`, `npm run lint`, and `npm run build` to install, lint, and compile. With the Firebase CLI available, `npm run serve` builds and starts the Functions emulator.
+- In `functions/`, use the Node.js version required by the checked-out `functions/package.json` and run `npm ci`, `npm run lint`, and `npm run build` to install, lint, and compile. With the Firebase CLI available, `npm run serve` builds and starts the Functions emulator.
 
 ## Coding Style
 
@@ -56,8 +56,24 @@ do not spawn an agent for preflight:
 
 Record a concise preflight result in the run telemetry initialized below before
 planner dispatch. Keep this check limited to branch/checkout and known
-blockers. Dependency and runtime verification belongs to the coding and test
-agents for their assigned scope; do not perform a broad dependency scan here.
+blockers. Do not perform a broad dependency scan here. Before dispatching each
+agent, the parent performs the separate scoped dependency gate below.
+
+### Dependency gate before agent dispatch
+
+Before starting any agent, follow `docs/workflows/pipeline-dependencies.md`.
+The parent verifies the prerequisites for that agent's assigned work and commands,
+using cached evidence where applicable. Do not dispatch a stage with missing,
+conflicting, unknown, or blocked required prerequisites. Record the blocker and
+resume at this gate after resolution; completed earlier agents stay completed.
+Do not start an agent merely to discover or repeatedly retry a known setup blocker.
+
+Keep the reusable dependency log at `.cache/pipeline-dependencies.json`. This is
+one bounded local file, separate from run artifacts, and survives accepted-task
+cleanup. Update entries in place rather than appending per-run copies. Never store
+credentials or environment dumps. Each stage input references its applicable
+dependency entries and gate result. Agents report newly discovered requirements
+to the parent, who updates and rechecks the gate before work continues.
 
 ### Stage checkpoints and resumption
 
