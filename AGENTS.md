@@ -180,6 +180,30 @@ Use the tool's UTC timestamps. Never invent historical timestamps, usage, or cos
 Unavailable measurements remain null. Finish telemetry even when a run is blocked.
 Include the telemetry paths and scorecard command in the final pipeline report.
 
+### Cleanup after acceptance
+
+Generated pipeline files are temporary task context. Once the user explicitly
+accepts the implementation as satisfactory, the parent records acceptance and
+finishes telemetry, then deletes that task's run directories under `.pipeline/`,
+including earlier attempts and revisions sharing its stable task ID. This standing
+instruction authorizes cleanup without another confirmation. Review approval,
+passing checks, and pipeline completion alone do not establish user acceptance.
+
+Before deleting, verify each directory's task ID from its metrics and confirm no
+stage is still running or other active task depends on its files. Delete only the
+identified task directories; never delete source, tests, durable documentation,
+unrelated runs, or files outside `.pipeline/`. Do not archive or copy the generated
+files elsewhere. Preserve blocked, rejected, and awaiting-acceptance runs so work
+can resume; do not infer acceptance of historical runs from age or branch status.
+If task ownership or a dependency is unclear, retain the affected directory and
+report the cleanup blocker.
+
+Report the cleanup result in chat. After deletion, do not link to removed handoffs
+or telemetry; state that accepted-task artifacts were removed. Scorecards cover
+retained runs only, so historical aggregate measurements are intentionally lost
+on cleanup. Future tasks use current code and durable requirements, not deleted
+pipeline evidence.
+
 Treat requests to run, test, or smoke-test the Ulendo agent workflow as
 requests to delegate to the project agents. Spawn `planner`, the required coding
 specialist(s), `tester`, and `reviewer` in order. Use `firebase_coder` for Firebase

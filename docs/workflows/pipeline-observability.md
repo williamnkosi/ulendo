@@ -5,8 +5,15 @@
 
 Run from the repository root using Python 3.9+. The parent records measurements;
 specialists provide evidence. No additional agent or external service is required.
-Artifacts remain in the ignored `.pipeline/` directory. Do not store prompts,
+Artifacts remain temporarily in the ignored `.pipeline/` directory. Do not store prompts,
 credentials, or raw session contents in events.
+
+After explicit user acceptance, follow AGENTS.md's cleanup rule: record acceptance,
+finish telemetry, and delete all run directories belonging to that stable task ID,
+including prior attempts and revisions. Do not archive copies. Keep evidence while
+work is blocked or awaiting acceptance. Reports and scorecards cover retained runs
+only; cleanup intentionally removes accepted tasks from future aggregate reports.
+Report cleanup in chat instead of linking to files that have been deleted.
 
 Initialize a unique directory before the planner (replace example identifiers and
 the commit with actual values). Do not create the directory beforehand:
