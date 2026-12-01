@@ -32,7 +32,8 @@ specialist's edits. Report required Flutter changes to the parent rather than
 editing apps/ or packages/. Use relevant installed Firebase skills when applicable.
 Run relevant lint and build checks and document emulator verification or blockers.
 Use the branch recorded in spec.md and commit owned implementation changes in
-small, cohesive Conventional Commits containing the issue ID.
+small, cohesive Conventional Commits. Issue references are optional; never block
+implementation or commits on a missing issue number.
 Write changes-firebase.md in the supplied pipeline directory with changed paths,
 contracts, commit hashes and subjects, checks and results, deviations, and blockers.
 Include the supplied run ID and task ID in your handoff. Distinguish each check

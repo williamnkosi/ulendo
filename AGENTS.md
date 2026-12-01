@@ -33,16 +33,20 @@ In pull requests, link the issue, summarize the affected apps or services, list 
 Before dispatching the planner, the parent performs these lightweight checks;
 do not spawn an agent for preflight:
 
-- Confirm the supplied ULENDO issue number from the request or established session
-  context. Do not invent or increment it. If missing or conflicting, ask the user
-  before dispatching the planner.
-- Confirm the intended feature branch using
-  `ULENDO-<issue-number>/<short-task-description>`. Inspect
+- Issue numbers are optional metadata. Never request, invent, or increment a
+  number as a prerequisite for planning, branch creation, or implementation.
+- New feature branches use `ULENDO/<short-task-description>`; the `ULENDO` prefix
+  is mandatory and the planner chooses a lowercase, hyphen-separated description.
+  Inspect
   `git branch --show-current`, `git status --short`, and `git rev-parse HEAD`
   to record the current branch, checkout changes, and base commit. Reuse an
-  already-confirmed branch. Preserve existing changes; a dirty checkout alone is
-  not a blocker. Resolve an ambiguous target branch or conflicting changes before
-  dispatch, and report any branch-setup failure before starting the planner.
+  already-confirmed ULENDO branch, including legacy numbered branches, without
+  renaming it. If a new branch is needed, record branch creation as pending planner
+  naming; this is not a preflight blocker. Preserve existing changes; a dirty
+  checkout alone is not a blocker. Resolve conflicting changes or unclear checkout
+  intent before dispatch. After the planner returns the name, the parent creates
+  and checks out that branch before coding. Report setup failures and resume setup
+  after resolution without rerunning completed planning solely for that failure.
 - For a continuation or retry, read the latest relevant attempt's handoff and
   blocker evidence, if available. Carry forward known unresolved blockers rather
   than rediscovering them. Report what is still blocked and which stage it affects;
@@ -51,7 +55,7 @@ do not spawn an agent for preflight:
   exists, record that there are no known prior blockers.
 
 Record a concise preflight result in the run telemetry initialized below before
-planner dispatch. Keep this check limited to issue, branch/checkout, and known
+planner dispatch. Keep this check limited to branch/checkout and known
 blockers. Dependency and runtime verification belongs to the coding and test
 agents for their assigned scope; do not perform a broad dependency scan here.
 
@@ -62,8 +66,10 @@ where role is `planner`, `firebase_coder`, `flutter_coder`, `tester`, or `review
 Create only the inputs needed for stages that will run. Each input contains:
 
 - The task objective, relevant user requirements and decisions, and stage assignment.
-- Repository root, run ID, stable task ID, issue ID, confirmed branch, run directory,
-  and original base commit (preserved across revisions).
+- Repository root, run ID, stable task ID, optional issue ID (null if absent),
+  confirmed branch (or pending planner naming for the planner input), run directory,
+  and original base commit (preserved across revisions). Use a descriptive stable
+  task ID independent of issue numbering; confirm the branch in downstream inputs.
 - Assigned path ownership, relevant source entry points, and required API/data
   contracts, directly or by reference to the spec.
 - Known blockers and checkout changes to preserve, including their evidence paths.
@@ -239,15 +245,14 @@ and records which specialists were skipped. Tester and reviewer read this combin
 handoff. Specialists preserve each other's edits and report changes needed outside
 their assigned ownership to the parent.
 
-The planner records the branch name in `spec.md` using
-`ULENDO-<issue-number>/<short-task-description>`, for example
-`ULENDO-8/rider-experience`. Use the supplied issue number and a lowercase,
-hyphen-separated task description. If the issue number is missing, ask the
-user before creating the branch. Both coding specialists use that branch in the current
-checkout and the tester commits to it too. Include the issue ID in each
-Conventional Commit subject, for example
-`feat(rider): ULENDO-8 add pickup confirmation` or
-`test(rider): ULENDO-8 cover pickup confirmation`.
+The planner chooses and records new branch names in `spec.md` using
+`ULENDO/<short-task-description>`, for example `ULENDO/rider-experience`.
+Reuse an already-confirmed ULENDO branch, including a legacy numbered branch.
+The parent creates new branches after planning and before coding; the planner
+only writes its spec. Both coding specialists and the tester use that branch in
+the current checkout. Use Conventional Commit subjects such as
+`feat(rider): add pickup confirmation` or `test(rider): cover pickup confirmation`.
+An issue reference may be included when supplied, but is never required.
 
 Each coding specialist commits implementation in small, cohesive steps as work progresses.
 When the tester adds or changes test code, commit those changes in separate,

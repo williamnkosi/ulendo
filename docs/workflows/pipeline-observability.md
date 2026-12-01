@@ -19,17 +19,20 @@ Initialize a unique directory before the planner (replace example identifiers an
 the commit with actual values). Do not create the directory beforehand:
 
 ```sh
-python3 scripts/evaluate_pipeline.py init .pipeline/ULENDO-8-run-001 --task-id ULENDO-8-feature --issue-id ULENDO-8 --task-type feature --base-commit ACTUAL_COMMIT
-python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-8-run-001 stage --name planner --result started
-python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-8-run-001 stage --name planner --result completed
-python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-8-run-001 stage --name firebase_coder --result skipped --reason 'No backend scope'
-python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-8-run-001 check --name 'flutter analyze' --result blocked --reason 'SDK unavailable'
-python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-8-run-001 review --result approve
-python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-8-run-001 finish --result completed --commit ACTUAL_FINAL_COMMIT --criteria-met
+python3 scripts/evaluate_pipeline.py init .pipeline/ULENDO-rider-experience-run-001 --task-id ULENDO-rider-experience --task-type feature --base-commit ACTUAL_COMMIT
+python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-rider-experience-run-001 stage --name planner --result started
+python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-rider-experience-run-001 stage --name planner --result completed
+python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-rider-experience-run-001 stage --name firebase_coder --result skipped --reason 'No backend scope'
+python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-rider-experience-run-001 check --name 'flutter analyze' --result blocked --reason 'SDK unavailable'
+python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-rider-experience-run-001 review --result approve
+python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-rider-experience-run-001 finish --result completed --commit ACTUAL_FINAL_COMMIT --criteria-met
 python3 scripts/evaluate_pipeline.py report
 ```
 
-Use `--help` on any command for its arguments. Record start and terminal events for
+Use `--help` on any command for its arguments.
+Issue numbers are optional: omit `--issue-id` when none was supplied;
+never invent or increment one. Use a descriptive stable task ID across retries.
+Record start and terminal events for
 each agent. Record check attempts once, including failures before a rerun; only
 required checks belong in these counters. Mark unexecuted checks blocked or skipped,
 with reasons. `completed` means the requested pipeline stages finished, even if

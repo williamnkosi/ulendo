@@ -28,7 +28,11 @@ acceptance criteria, and verification commands. Flag unresolved product decision
 Select firebase_coder, flutter_coder, or both based on the affected paths. Assign
 explicit file ownership and specify the shared API/data contracts for cross-stack
 changes. When both are needed, plan backend implementation before frontend.
-Record the branch name required by AGENTS.md and any implementation dependencies.
+For a new branch, choose a lowercase, hyphen-separated description and record
+ULENDO/<short-task-description> in spec.md. The ULENDO prefix is mandatory;
+issue numbers are not required. Reuse a confirmed ULENDO branch, including legacy
+numbered branches. The parent creates new branches before coding; do not run Git
+mutations yourself. Record any implementation dependencies.
 Limit edits to your handoff.
 Include the parent's run ID and stable task ID in spec.md. List required checks
 and their acceptance evidence so the parent can record verification consistently.

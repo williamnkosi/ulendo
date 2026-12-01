@@ -33,7 +33,8 @@ specialist's edits. Report required backend changes to the parent rather than
 editing functions/, Firebase rules, indexes, or backend configuration.
 Run dart format on changed Dart files and relevant Flutter analysis/build checks.
 Use the branch recorded in spec.md and commit owned implementation changes in
-small, cohesive Conventional Commits containing the issue ID.
+small, cohesive Conventional Commits. Issue references are optional; never block
+implementation or commits on a missing issue number.
 Write changes-flutter.md in the supplied pipeline directory with changed paths,
 contracts, commit hashes and subjects, checks and results, deviations, and blockers.
 Include the supplied run ID and task ID in your handoff. Distinguish each check
