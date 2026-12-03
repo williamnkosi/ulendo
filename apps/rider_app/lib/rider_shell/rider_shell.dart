@@ -5,7 +5,6 @@ import 'package:rider_app/activity/activity_page.dart';
 import 'package:rider_app/home/home_page.dart';
 
 import 'rider_profile_gate.dart';
-import 'rider_registration_signals.dart';
 
 import 'package:rider_app/trip_management_bloc/index.dart';
 import 'package:rider_app/trip_management_bloc/trip_management_repository.dart';
@@ -65,33 +64,26 @@ class _RiderShellState extends State<RiderShell> {
               TripManagementBloc(repository: TripManagementRepositoryImpl()),
         ),
       ],
-      child: RiderRegistrationPermissionListener(
-        onRetry: () =>
-            RepositoryProvider.of<RiderDeviceRegistration?>(context)?.retry(),
-        child: RiderProfileGate(
-          userId: uid,
-          email: widget.email,
-          child: RiderPermissionSetup(
-            child: Scaffold(
-              body: _generatePage(),
-              bottomNavigationBar: BottomNavigationBar(
-                currentIndex: _selectedIndex,
-                onTap: (value) => setState(() => _selectedIndex = value),
-                items: const [
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.home),
-                    label: 'Home',
-                  ),
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.local_activity_rounded),
-                    label: 'Activity',
-                  ),
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.account_circle),
-                    label: 'Account',
-                  ),
-                ],
-              ),
+      child: RiderProfileGate(
+        userId: uid,
+        email: widget.email,
+        child: RiderPermissionSetup(
+          child: Scaffold(
+            body: _generatePage(),
+            bottomNavigationBar: BottomNavigationBar(
+              currentIndex: _selectedIndex,
+              onTap: (value) => setState(() => _selectedIndex = value),
+              items: const [
+                BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
+                BottomNavigationBarItem(
+                  icon: Icon(Icons.local_activity_rounded),
+                  label: 'Activity',
+                ),
+                BottomNavigationBarItem(
+                  icon: Icon(Icons.account_circle),
+                  label: 'Account',
+                ),
+              ],
             ),
           ),
         ),

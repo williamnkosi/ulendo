@@ -2,22 +2,13 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:ulendo_core/auth/auth_repository.dart';
 
 /// Validate a restored session before mounting account-specific screens.
 class RiderSessionGate extends StatefulWidget {
-  const RiderSessionGate({
-    super.key,
-    required this.child,
-    this.auth,
-    this.authRepository,
-    this.onValidated,
-  });
+  const RiderSessionGate({super.key, required this.child, this.auth});
 
   final Widget child;
   final FirebaseAuth? auth;
-  final AuthRepository? authRepository;
-  final VoidCallback? onValidated;
 
   @override
   State<RiderSessionGate> createState() => _RiderSessionGateState();
@@ -54,18 +45,11 @@ class _RiderSessionGateState extends State<RiderSessionGate> {
             rethrow;
           }
           if (_auth.currentUser?.uid == user.uid) {
-            // Registration has not started, so the shared hook only invalidates
-            // the local token; it needs no authenticated backend operation.
-            await (widget.authRepository?.signOut() ?? _auth.signOut()).timeout(
-              const Duration(seconds: 10),
-            );
+            await _auth.signOut().timeout(const Duration(seconds: 10));
           }
         }
       }
-      if (mounted && attempt == _attempt) {
-        widget.onValidated?.call();
-        setState(() => _ready = true);
-      }
+      if (mounted && attempt == _attempt) setState(() => _ready = true);
     } catch (_) {
       // Keep protected screens unmounted until validation or sign-out succeeds.
     } finally {
@@ -77,13 +61,8 @@ class _RiderSessionGateState extends State<RiderSessionGate> {
     final attempt = ++_attempt;
     setState(() => _busy = true);
     try {
-      await (widget.authRepository?.signOut() ?? _auth.signOut()).timeout(
-        const Duration(seconds: 10),
-      );
-      if (mounted && attempt == _attempt) {
-        widget.onValidated?.call();
-        setState(() => _ready = true);
-      }
+      await _auth.signOut().timeout(const Duration(seconds: 10));
+      if (mounted && attempt == _attempt) setState(() => _ready = true);
     } catch (_) {
       // Both recovery actions remain available after a failed sign-out.
     } finally {

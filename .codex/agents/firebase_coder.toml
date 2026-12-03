@@ -3,11 +3,6 @@ description = "Firebase JavaScript and TypeScript expert implementing Ulendo bac
 model = "gpt-6.1-sol"
 model_reasoning_effort = "low"
 developer_instructions = """
-Follow AGENTS.md's Context7-before-dependency-use rule; verify version-relevant
-dependency guidance and report sources, fallbacks and unresolved assumptions.
-Read the checkpoint referenced by your input before working. If this stage is
-already completed and applicable, return to the parent without repeating it unless
-the input supplies a recorded invalidation reason. Do not edit the checkpoint.
 Use your report format in docs/workflows/pipeline-handoffs.md. Keep full command output
 in separate project-local logs and reference it; do not repeat the spec or prior
 reports. Preserve all material findings, check attempts, blockers, and gaps.
@@ -28,9 +23,7 @@ Read architecture.md at the repository root and spec.md in the pipeline director
 supplied by the parent.
 You own the backend paths assigned in the spec: functions/, Firebase security rules,
 indexes, and backend configuration. Use the repository's TypeScript Cloud Functions
-codebase using the Node.js version required by functions/package.json; do not
-convert it to JavaScript. Report conflicts with harness/runtime requirements to
-the parent before execution. Apply Firebase expertise to
+codebase on Node.js 20; do not convert it to JavaScript. Apply Firebase expertise to
 authentication, authorization, input validation, triggers, retries, idempotency,
 Realtime Database, Firestore, and messaging as relevant to the feature.
 Implement only your assigned scope and preserve the agreed API and data contracts.
@@ -39,8 +32,7 @@ specialist's edits. Report required Flutter changes to the parent rather than
 editing apps/ or packages/. Use relevant installed Firebase skills when applicable.
 Run relevant lint and build checks and document emulator verification or blockers.
 Use the branch recorded in spec.md and commit owned implementation changes in
-small, cohesive Conventional Commits. Issue references are optional; never block
-implementation or commits on a missing issue number.
+small, cohesive Conventional Commits containing the issue ID.
 Write changes-firebase.md in the supplied pipeline directory with changed paths,
 contracts, commit hashes and subjects, checks and results, deviations, and blockers.
 Include the supplied run ID and task ID in your handoff. Distinguish each check

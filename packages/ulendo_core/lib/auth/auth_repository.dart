@@ -3,13 +3,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 /// Repository that handles all authentication-related requests.
 class AuthRepository {
   final FirebaseAuth _firebaseAuth;
-  final Future<void> Function(String uid)? beforeSignOut;
 
   /// Creates a new instance of [AuthRepository].
   ///
   /// If no [FirebaseAuth] is provided, the default instance [FirebaseAuth.instance] is used.
-  AuthRepository({FirebaseAuth? firebaseAuth, this.beforeSignOut})
-    : _firebaseAuth = firebaseAuth ?? FirebaseAuth.instance;
+  AuthRepository({FirebaseAuth? firebaseAuth})
+      : _firebaseAuth = firebaseAuth ?? FirebaseAuth.instance;
 
   /// Exposes a stream of [User] changes.
   Stream<User?> get authStateChanges => _firebaseAuth.authStateChanges();
@@ -53,13 +52,6 @@ class AuthRepository {
 
   /// Signs out the currently authenticated user.
   Future<void> signOut() async {
-    final uid = currentUser?.uid;
-    if (uid != null && beforeSignOut != null) {
-      await beforeSignOut!(uid);
-      if (currentUser?.uid != uid) {
-        throw StateError('Account changed during sign out');
-      }
-    }
     try {
       await _firebaseAuth.signOut();
     } catch (e) {

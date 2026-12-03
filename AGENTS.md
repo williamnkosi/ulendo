@@ -10,7 +10,7 @@
 
 - Run `flutter pub get` at the root to resolve workspace dependencies. Run `dart run melos run run:rider` or `dart run melos run run:driver` with a simulator, emulator, or device available.
 - From the target app directory, run `flutter build apk` for Android or `flutter build ios` for iOS on macOS with Xcode.
-- In `functions/`, use the Node.js version required by the checked-out `functions/package.json` and run `npm ci`, `npm run lint`, and `npm run build` to install, lint, and compile. With the Firebase CLI available, `npm run serve` builds and starts the Functions emulator.
+- In `functions/`, use Node.js 20 and run `npm ci`, `npm run lint`, and `npm run build` to install, lint, and compile. With the Firebase CLI available, `npm run serve` builds and starts the Functions emulator.
 
 ## Coding Style
 
@@ -33,20 +33,16 @@ In pull requests, link the issue, summarize the affected apps or services, list 
 Before dispatching the planner, the parent performs these lightweight checks;
 do not spawn an agent for preflight:
 
-- Issue numbers are optional metadata. Never request, invent, or increment a
-  number as a prerequisite for planning, branch creation, or implementation.
-- New feature branches use `ULENDO/<short-task-description>`; the `ULENDO` prefix
-  is mandatory and the planner chooses a lowercase, hyphen-separated description.
-  Inspect
+- Confirm the supplied ULENDO issue number from the request or established session
+  context. Do not invent or increment it. If missing or conflicting, ask the user
+  before dispatching the planner.
+- Confirm the intended feature branch using
+  `ULENDO-<issue-number>/<short-task-description>`. Inspect
   `git branch --show-current`, `git status --short`, and `git rev-parse HEAD`
   to record the current branch, checkout changes, and base commit. Reuse an
-  already-confirmed ULENDO branch, including legacy numbered branches, without
-  renaming it. If a new branch is needed, record branch creation as pending planner
-  naming; this is not a preflight blocker. Preserve existing changes; a dirty
-  checkout alone is not a blocker. Resolve conflicting changes or unclear checkout
-  intent before dispatch. After the planner returns the name, the parent creates
-  and checks out that branch before coding. Report setup failures and resume setup
-  after resolution without rerunning completed planning solely for that failure.
+  already-confirmed branch. Preserve existing changes; a dirty checkout alone is
+  not a blocker. Resolve an ambiguous target branch or conflicting changes before
+  dispatch, and report any branch-setup failure before starting the planner.
 - For a continuation or retry, read the latest relevant attempt's handoff and
   blocker evidence, if available. Carry forward known unresolved blockers rather
   than rediscovering them. Report what is still blocked and which stage it affects;
@@ -55,111 +51,9 @@ do not spawn an agent for preflight:
   exists, record that there are no known prior blockers.
 
 Record a concise preflight result in the run telemetry initialized below before
-planner dispatch. Keep this check limited to branch/checkout and known
-blockers. Do not perform a broad dependency scan here. Before dispatching each
-agent, the parent performs the separate scoped dependency gate below.
-
-### Dependency gate before agent dispatch
-
-Before starting any agent, follow `docs/workflows/pipeline-dependencies.md`.
-The parent verifies the prerequisites for that agent's assigned work and commands,
-using cached evidence where applicable. Do not dispatch a stage with missing,
-conflicting, unknown, or blocked required prerequisites. Record the blocker and
-resume at this gate after resolution; completed earlier agents stay completed.
-Do not start an agent merely to discover or repeatedly retry a known setup blocker.
-
-Keep the reusable dependency log at `.cache/pipeline-dependencies.json`. This is
-one bounded local file, separate from run artifacts, and survives accepted-task
-cleanup. Update entries in place rather than appending per-run copies. Never store
-credentials or environment dumps. Each stage input references its applicable
-dependency entries and gate result. Agents report newly discovered requirements
-to the parent, who updates and rechecks the gate before work continues.
-
-### Emulator execution authorization
-
-The user authorizes running this project's local emulator checks outside the
-sandbox, including `npm --prefix functions run test:emulators` and its equivalent
-from `functions/`. Request `require_escalated` on the first execution rather than
-first attempting a known sandbox-restricted run. This authorization also covers
-scoped local port/process readiness and teardown checks required by that harness.
-Agents with an escalation-capable tool should request it directly. If a specialist
-cannot obtain that execution context, preserve its checkpoint and hand the exact
-command, cwd, non-secret environment requirements and evidence destination to the
-parent for approved execution; do not restart earlier agents.
-
-This is standing user authorization, not a mechanism to bypass tool approval or
-managed policies. Record the actual granted execution context in the dependency
-log; if escalation is denied or unavailable, report the gate as blocked. Do not
-infer full access from this text or mark checks passed without execution. Scope
-remains local emulator testing and cleanup, not production deployment, unrelated
-commands, or global sandbox disablement. Keep artifacts inside the project and
-never record inherited credentials in logs.
-
-### Context7 before dependency use
-
-All agents and the parent must consult the Context7 plugin before relying on
-third-party library, SDK, framework, CLI or service APIs in plans, implementation,
-configuration, tests or review findings. Inspect local manifests/lockfiles for the
-applicable version, resolve the library with `resolve_library_id`, then use
-`query_docs` for the specific topic. Prefer version-matched documentation; do not
-assume latest examples apply. Never send secrets or proprietary code in queries.
-
-Check retrieved guidance against installed types/source and project constraints
-when versions differ or behavior is unclear. Never invent API signatures, options
-or compatibility claims. If Context7 is unavailable or lacks relevant coverage,
-report the gap and use official version-matched documentation or installed package
-source as a disclosed fallback. If still unverified, block the affected decision
-and report it to the parent while continuing independent work.
-
-Record library/version, Context7 ID, topic, relevant source links and conclusion
-or fallback/gap concisely in the applicable spec/handoff. Reuse directly applicable
-findings passed from earlier stages instead of repeating identical queries; look
-up new topics or changed versions. The parent checks Context7 availability in the
-dependency gate and passes findings downstream. Documentation is not proof of
-installation or successful execution. Keep findings in existing run reports, not
-a separate growing archive; accepted-task cleanup applies.
-
-### Stage checkpoints and resumption
-
-The parent maintains `.pipeline/<run-id>/checkpoint.md` as the dispatch gate.
-Create it before the first stage and update it after each accepted handoff, before
-dispatching the next agent. Record task/run identity, original base, branch,
-current stage, and each stage's pending/running/completed/blocked/skipped status,
-exact handoff paths, relevant input/code state, unresolved blockers, and next action.
-Branch setup is a separate parent-owned checkpoint after planning when needed.
-The parent is the sole checkpoint writer. This file is temporary and follows the
-accepted-task cleanup policy.
-
-Before every dispatch or resume, read the checkpoint and validate the required
-handoff files and relevant inputs. A completed stage MUST NOT be dispatched again
-while its inputs and accepted output remain applicable. Reuse its handoff and
-continue at the first unfinished stage. An interruption, branch/commit permission
-failure, dependency problem, new chat, or context compaction does not invalidate
-completed stages. Resume the same run directory for recovery, even when telemetry
-has already recorded a blocked finish; record subsequent stage events without
-inventing a second finish or changing historical timestamps.
-
-Completion means the parent inspected and accepted the required handoff, not merely
-that the agent exited or its file exists. A partial/blocked handoff is not complete.
-Before restarting an interrupted stage, reconcile existing output with its input
-and working tree; if a complete applicable handoff is already present, accept and
-checkpoint it without spawning the agent again. Resolve discrepancies between
-checkpoint, handoffs and telemetry before dispatch; never default to stage one.
-
-Reopen a completed stage only when changed requirements/contracts, relevant code
-changes, a demonstrated defect, or missing/unusable output actually invalidate it.
-Record the reason, affected inputs/criteria, and stages invalidated in the checkpoint
-and a telemetry stage event before dispatch. Invalidate only dependent stages whose
-results are affected. Implementation fixes within an unchanged spec return to the
-responsible coder, then affected testing/review; do not rerun the planner for them.
-Replanning is reserved for changes that invalidate the plan. For genuine post-review
-requirement revisions, use the revision procedure below and reference applicable
-completed checkpoints; a fresh directory alone never requires repeating a stage.
-
-On resume, report the last completed checkpoint and the stage being resumed.
-Include the checkpoint path in every stage input. Agents must flag an assignment
-that repeats an applicable completed stage and return to the parent without doing
-the work again, unless the input states the recorded invalidation reason.
+planner dispatch. Keep this check limited to issue, branch/checkout, and known
+blockers. Dependency and runtime verification belongs to the coding and test
+agents for their assigned scope; do not perform a broad dependency scan here.
 
 ### Agent context through the run folder
 
@@ -168,10 +62,8 @@ where role is `planner`, `firebase_coder`, `flutter_coder`, `tester`, or `review
 Create only the inputs needed for stages that will run. Each input contains:
 
 - The task objective, relevant user requirements and decisions, and stage assignment.
-- Repository root, run ID, stable task ID, optional issue ID (null if absent),
-  confirmed branch (or pending planner naming for the planner input), run directory,
-  and original base commit (preserved across revisions). Use a descriptive stable
-  task ID independent of issue numbering; confirm the branch in downstream inputs.
+- Repository root, run ID, stable task ID, issue ID, confirmed branch, run directory,
+  and original base commit (preserved across revisions).
 - Assigned path ownership, relevant source entry points, and required API/data
   contracts, directly or by reference to the spec.
 - Known blockers and checkout changes to preserve, including their evidence paths.
@@ -288,30 +180,6 @@ Use the tool's UTC timestamps. Never invent historical timestamps, usage, or cos
 Unavailable measurements remain null. Finish telemetry even when a run is blocked.
 Include the telemetry paths and scorecard command in the final pipeline report.
 
-### Cleanup after acceptance
-
-Generated pipeline files are temporary task context. Once the user explicitly
-accepts the implementation as satisfactory, the parent records acceptance and
-finishes telemetry, then deletes that task's run directories under `.pipeline/`,
-including earlier attempts and revisions sharing its stable task ID. This standing
-instruction authorizes cleanup without another confirmation. Review approval,
-passing checks, and pipeline completion alone do not establish user acceptance.
-
-Before deleting, verify each directory's task ID from its metrics and confirm no
-stage is still running or other active task depends on its files. Delete only the
-identified task directories; never delete source, tests, durable documentation,
-unrelated runs, or files outside `.pipeline/`. Do not archive or copy the generated
-files elsewhere. Preserve blocked, rejected, and awaiting-acceptance runs so work
-can resume; do not infer acceptance of historical runs from age or branch status.
-If task ownership or a dependency is unclear, retain the affected directory and
-report the cleanup blocker.
-
-Report the cleanup result in chat. After deletion, do not link to removed handoffs
-or telemetry; state that accepted-task artifacts were removed. Scorecards cover
-retained runs only, so historical aggregate measurements are intentionally lost
-on cleanup. Future tasks use current code and durable requirements, not deleted
-pipeline evidence.
-
 Treat requests to run, test, or smoke-test the Ulendo agent workflow as
 requests to delegate to the project agents. Spawn `planner`, the required coding
 specialist(s), `tester`, and `reviewer` in order. Use `firebase_coder` for Firebase
@@ -347,14 +215,15 @@ and records which specialists were skipped. Tester and reviewer read this combin
 handoff. Specialists preserve each other's edits and report changes needed outside
 their assigned ownership to the parent.
 
-The planner chooses and records new branch names in `spec.md` using
-`ULENDO/<short-task-description>`, for example `ULENDO/rider-experience`.
-Reuse an already-confirmed ULENDO branch, including a legacy numbered branch.
-The parent creates new branches after planning and before coding; the planner
-only writes its spec. Both coding specialists and the tester use that branch in
-the current checkout. Use Conventional Commit subjects such as
-`feat(rider): add pickup confirmation` or `test(rider): cover pickup confirmation`.
-An issue reference may be included when supplied, but is never required.
+The planner records the branch name in `spec.md` using
+`ULENDO-<issue-number>/<short-task-description>`, for example
+`ULENDO-8/rider-experience`. Use the supplied issue number and a lowercase,
+hyphen-separated task description. If the issue number is missing, ask the
+user before creating the branch. Both coding specialists use that branch in the current
+checkout and the tester commits to it too. Include the issue ID in each
+Conventional Commit subject, for example
+`feat(rider): ULENDO-8 add pickup confirmation` or
+`test(rider): ULENDO-8 cover pickup confirmation`.
 
 Each coding specialist commits implementation in small, cohesive steps as work progresses.
 When the tester adds or changes test code, commit those changes in separate,
@@ -374,16 +243,11 @@ implementation and requests changes, keep the current checkout and start a fresh
 run directory. Reuse the stable task ID, confirmed feature branch, and original
 base commit. This revision procedure is not triggered merely by a setup blocker.
 
-If the feedback invalidates the plan, the parent gives the planner a file-based input containing the user's feedback,
+The parent gives the planner a file-based input containing the user's feedback,
 relevant review findings, current implementation paths/state, and exact paths to
 the original spec, latest revision spec (if any), and previous review. The planner
 writes a focused correction plan as the new run's `spec.md`, using the revision
 format in docs/workflows/pipeline-handoffs.md. Do not rewrite the entire feature spec.
-
-If feedback only requires implementation/test corrections under existing requirements,
-reuse the applicable specs and planner checkpoint. Record the corrections and path
-ownership in the responsible specialist's input; skip replanning and resume with
-that specialist, followed by affected testing and review.
 
 The original spec remains the baseline. Each revision references the original
 spec and any still-applicable earlier revisions, explicitly identifies requirements

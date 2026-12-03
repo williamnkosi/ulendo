@@ -5,13 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rider_app/session_gate.dart';
-import 'package:ulendo_core/auth/auth_repository.dart';
 
 class _Auth extends Mock implements FirebaseAuth {}
 
 class _User extends Mock implements User {}
-
-class _Repository extends Mock implements AuthRepository {}
 
 void main() {
   late FirebaseAuth auth;
@@ -85,80 +82,5 @@ void main() {
     await tester.pumpAndSettle();
     verify(() => auth.signOut()).called(1);
     expect(find.text('Protected screen'), findsOneWidget);
-  });
-
-  testWidgets(
-    'invalid restored session uses local cleanup hook before recovery',
-    (tester) async {
-      final repository = _Repository();
-      final cleanup = Completer<void>();
-      when(() => repository.signOut()).thenAnswer((_) => cleanup.future);
-      when(() => user.reload())
-          .thenThrow(FirebaseAuthException(code: 'user-disabled'));
-      var starts = 0;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: RiderSessionGate(
-            auth: auth,
-            authRepository: repository,
-            onValidated: () => starts++,
-            child: const Text('Ready'),
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(starts, 0);
-      verifyNever(() => auth.signOut());
-      cleanup.complete();
-      await tester.pumpAndSettle();
-      verify(() => repository.signOut()).called(1);
-      expect(starts, 1);
-    },
-  );
-  testWidgets('registration waits for session validation', (tester) async {
-    final pending = Completer<void>();
-    when(() => user.reload()).thenAnswer((_) => pending.future);
-    var starts = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: RiderSessionGate(
-          auth: auth,
-          onValidated: () => starts++,
-          child: const Text('Ready'),
-        ),
-      ),
-    );
-    expect(starts, 0);
-    pending.complete();
-    await tester.pumpAndSettle();
-    expect(starts, 1);
-  });
-
-  testWidgets('explicit recovery uses shared auth cleanup and retries errors', (
-    tester,
-  ) async {
-    final repository = _Repository();
-    when(() => repository.signOut()).thenThrow(StateError('cleanup failed'));
-    when(() => user.reload())
-        .thenThrow(FirebaseAuthException(code: 'network-request-failed'));
-    await tester.pumpWidget(
-      MaterialApp(
-        home: RiderSessionGate(
-          auth: auth,
-          authRepository: repository,
-          child: const Text('Ready'),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign out'));
-    await tester.pumpAndSettle();
-    expect(find.text('Ready'), findsNothing);
-    verifyNever(() => auth.signOut());
-    when(() => repository.signOut()).thenAnswer((_) async {});
-    await tester.tap(find.text('Sign out'));
-    await tester.pumpAndSettle();
-    verify(() => repository.signOut()).called(2);
-    expect(find.text('Ready'), findsOneWidget);
   });
 }

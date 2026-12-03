@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:ulendo_core/auth/auth_repository.dart';
 
 class ProfileSignOutButton extends StatefulWidget {
@@ -17,9 +16,9 @@ class _ProfileSignOutButtonState extends State<ProfileSignOutButton> {
   Future<void> _signOut() async {
     setState(() => _busy = true);
     try {
-      await (widget.authRepository ?? context.read<AuthRepository>())
-          .signOut()
-          .timeout(const Duration(seconds: 10));
+      await (widget.authRepository ?? AuthRepository()).signOut().timeout(
+        const Duration(seconds: 10),
+      );
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

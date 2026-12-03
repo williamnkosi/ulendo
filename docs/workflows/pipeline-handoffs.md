@@ -30,7 +30,7 @@ Keep it concise; preserve enough detail to implement and verify every correction
 
 ```markdown
 # Revision spec
-Run: <new run-id> | Task: <stable task-id> | Issue: <optional issue-id or None>
+Run: <new run-id> | Task: <stable task-id> | Issue: <issue-id>
 Branch: <existing feature branch> | Original base: <unchanged hash>
 Baseline spec: <absolute original spec path>
 Applicable earlier revisions: <exact paths, or None>
@@ -70,7 +70,7 @@ Use for `changes-firebase.md`, `changes-flutter.md`, and parent-owned `changes.m
 
 ```markdown
 # Implementation handoff
-Run: <run-id> | Task: <task-id> | Issue: <optional issue-id or None>
+Run: <run-id> | Task: <task-id> | Issue: <issue-id>
 Branch: <branch> | Original base: <hash>
 Scope/status: <implemented scope and complete/partial/blocked>
 
