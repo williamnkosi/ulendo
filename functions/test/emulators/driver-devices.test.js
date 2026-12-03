@@ -18,7 +18,7 @@ const marker = "a".repeat(32);
 const payload = (token = "T1", accountUid = "driver", registrationId = marker) =>
   ({ accountUid, token, registrationId, platform: "android" });
 const cleanup = (token = "T1", accountUid = "driver", registrationId = marker) => ({ accountUid, token, registrationId });
-const ref = (token) => db.doc("driver_devices/" + api.driverDeviceId(token));
+const ref = (token = "T1") => db.doc("driver_devices/" + api.driverDeviceId(token));
 const context = (uid = "driver") => ({ auth: { uid, token: {} } });
 let env;
 before(async () => {
