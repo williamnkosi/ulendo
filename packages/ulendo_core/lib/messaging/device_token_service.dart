@@ -1,6 +1,9 @@
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
+/// Setup unavailable is distinct from failure to delete a usable token.
+class DeviceTokenSetupUnavailable implements Exception {}
+
 abstract interface class DeviceTokenService {
   String? get platform;
   Stream<String> get refreshes;
@@ -55,5 +58,11 @@ class FirebaseDeviceTokenService implements DeviceTokenService {
   }
 
   @override
-  Future<void> delete() => _messaging.deleteToken();
+  Future<void> delete() async {
+    if (platform == null ||
+        (platform == "ios" && await _messaging.getAPNSToken() == null)) {
+      throw DeviceTokenSetupUnavailable();
+    }
+    await _messaging.deleteToken();
+  }
 }

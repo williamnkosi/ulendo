@@ -16,8 +16,8 @@ class _Session {
 
 /// Installation lifecycle repository. All writes and invalidation share a queue.
 /// A token enters possibleTokens BEFORE dispatch, including ambiguous failures.
-class RiderDeviceRegistration {
-  RiderDeviceRegistration({
+class DeviceRegistration {
+  DeviceRegistration({
     required this.tokens,
     required this.registrations,
     required this.currentUid,
@@ -32,7 +32,11 @@ class RiderDeviceRegistration {
   final String Function() _newSessionId;
   final _statuses = StreamController<DeviceRegistrationStatus>.broadcast();
   Stream<DeviceRegistrationStatus> get statuses => _statuses.stream;
-  DeviceRegistrationStatus status = DeviceRegistrationStatus.idle;
+  DeviceRegistrationStatus _statusValue = DeviceRegistrationStatus.idle;
+  DeviceRegistrationStatus get status =>
+      _session != null && currentUid() != _session!.uid
+      ? DeviceRegistrationStatus.idle
+      : _statusValue;
   StreamSubscription<String?>? _auth;
   StreamSubscription<String>? _refresh;
   Future<void> _queue = Future.value();
@@ -56,7 +60,7 @@ class RiderDeviceRegistration {
 
   void _status(DeviceRegistrationStatus value) {
     if (_disposed) return;
-    status = value;
+    _statusValue = value;
     _statuses.add(value);
   }
 
@@ -85,6 +89,7 @@ class RiderDeviceRegistration {
     _observedUid = uid;
     ++_generation;
     _latest = null;
+    _status(DeviceRegistrationStatus.idle);
     unawaited(_refresh?.cancel());
     _refresh = null;
     if (hadSession) _needsInvalidation = true;
@@ -122,11 +127,21 @@ class RiderDeviceRegistration {
         _refresh ??= tokens.refreshes.listen(
           (token) {
             if (!_valid(generation, session)) return;
+            if (_latest == token &&
+                session.registeredToken == token &&
+                session.possibleTokens.length == 1 &&
+                status == DeviceRegistrationStatus.registered) {
+              return;
+            }
             ++_refreshVersion;
             _latest = token;
+            _status(DeviceRegistrationStatus.registering);
             _scheduleToken(generation, session, token);
           },
           onError: (Object _) {
+            if (!_valid(generation, session)) return;
+            ++_refreshVersion;
+            _latest = null;
             _status(DeviceRegistrationStatus.unavailable);
           },
         );
@@ -141,7 +156,9 @@ class RiderDeviceRegistration {
         }
         _scheduleToken(generation, session, token);
       }).catchError((Object _, StackTrace _) {
-        _status(DeviceRegistrationStatus.unavailable);
+        if (!_disposed && generation == _generation && !_signingOut) {
+          _status(DeviceRegistrationStatus.unavailable);
+        }
       }),
     );
   }
@@ -153,7 +170,8 @@ class RiderDeviceRegistration {
             _latest != token ||
             token.trim().isEmpty ||
             (session.registeredToken == token &&
-                session.possibleTokens.length == 1)) {
+                session.possibleTokens.length == 1 &&
+                status == DeviceRegistrationStatus.registered)) {
           return;
         }
         _status(DeviceRegistrationStatus.registering);
@@ -183,7 +201,9 @@ class RiderDeviceRegistration {
           _status(DeviceRegistrationStatus.registered);
         }
       }).catchError((Object _, StackTrace _) {
-        _status(DeviceRegistrationStatus.unavailable);
+        if (_valid(generation, session)) {
+          _status(DeviceRegistrationStatus.unavailable);
+        }
       }),
     );
   }
@@ -194,6 +214,7 @@ class RiderDeviceRegistration {
     }
     ++_generation;
     _signingOut = true;
+    _status(DeviceRegistrationStatus.idle);
     _latest = null;
     unawaited(_refresh?.cancel());
     _refresh = null;
@@ -217,8 +238,15 @@ class RiderDeviceRegistration {
       if (_disposed || currentUid() != uid) {
         throw StateError('Account changed during cleanup');
       }
-      await tokens.delete();
+      try {
+        await tokens.delete();
+      } on DeviceTokenSetupUnavailable {
+        // Every known/attempted registration has been removed above. A token
+        // from an unclean account switch still requires native invalidation.
+        if (_needsInvalidation) rethrow;
+      }
       _needsInvalidation = false;
+      _session = null;
     }).whenComplete(() {
       // If SDK signOut later fails, resume/permission retry can recover.
       _signingOut = false;
@@ -233,3 +261,6 @@ class RiderDeviceRegistration {
     await _statuses.close();
   }
 }
+
+/// Backwards-compatible rider lifecycle name.
+typedef RiderDeviceRegistration = DeviceRegistration;
