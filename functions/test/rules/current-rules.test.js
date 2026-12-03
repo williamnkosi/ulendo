@@ -110,7 +110,13 @@ test("RTDB owner cannot change backend-owned status, assignment or approval", as
     await denied(remove(target));
     await denied(get(target));
   }
-  await assertSucceeds(update(ref(db, "drivers/" + owner), { fcmToken: "token", fcmTokenUpdatedAt: serverTimestamp() }));
+  await denied(update(ref(db, "drivers/" + owner), { fcmToken: "token", fcmTokenUpdatedAt: serverTimestamp() }));
+  await env.withSecurityRulesDisabled(async (admin) => {
+    await update(ref(admin.database(), "drivers/" + owner), { fcmToken: "legacy", fcmTokenUpdatedAt: 123 });
+  });
+  await denied(update(ref(db, "drivers/" + owner), { fcmToken: "changed" }));
+  await denied(update(ref(db, "drivers/" + owner), { fcmTokenUpdatedAt: serverTimestamp() }));
+  await assertSucceeds(update(ref(db, "drivers/" + owner), { geohash: "test", fcmToken: "legacy", fcmTokenUpdatedAt: 123 }));
   const record = (await get(ref(db, "drivers/" + owner))).val();
   delete record.fcmToken;
   delete record.fcmTokenUpdatedAt;

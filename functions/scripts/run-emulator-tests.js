@@ -55,7 +55,8 @@ async function main() {
   const testCommand = shellQuote(process.execPath) + " --test --test-concurrency=1 " +
     shellQuote(path.join(ROOT, "functions/test/rules/current-rules.test.js")) + " " +
     shellQuote(path.join(ROOT, "functions/test/emulators/driver-reliability.test.js")) + " " +
-    shellQuote(path.join(ROOT, "functions/test/emulators/rider-devices.test.js"));
+    shellQuote(path.join(ROOT, "functions/test/emulators/rider-devices.test.js")) + " " +
+    shellQuote(path.join(ROOT, "functions/test/emulators/driver-devices.test.js"));
   const code = await supervise(process.execPath, [path.join(cli, "lib/bin/firebase.js"),
     "emulators:exec", "--only", "auth,database,firestore", "--project", PROJECT,
     "--config", path.join(ROOT, "firebase.test.json"), "--non-interactive", testCommand],
