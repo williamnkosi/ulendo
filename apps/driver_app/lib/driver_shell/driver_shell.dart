@@ -13,7 +13,7 @@ import 'package:driver_app/services/location_service.dart';
 import 'package:driver_app/services/polyline_service.dart';
 import 'package:driver_app/services/ride_management_service.dart';
 import 'package:ulendo_core/permissions/permissions_bloc.dart';
-import 'package:ulendo_core/messaging/fcm_service.dart';
+import 'package:ulendo_core/messaging/messaging.dart';
 
 import '../account/driver_permission_setup.dart';
 import '../home/widgets/driver_readiness_panel.dart';
@@ -43,17 +43,17 @@ class _DriverShellState extends State<DriverShell> with WidgetsBindingObserver {
   int _selectedIndex = 0;
   MaterialPageRoute<void>? _offerRoute;
   late NotificationHubBloc _notificationHubBloc;
-  bool _alertsStarted = false;
   late final DriverGpsCubit _gps;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _gps.refresh();
+    if (state == AppLifecycleState.resumed) {
+      _gps.refresh();
+      _startAlerts(context.read<PermissionsBloc>().state);
+    }
   }
 
   void _startAlerts(PermissionsState state) {
-    if (_alertsStarted || !driverAlertsGranted(state)) return;
-    _alertsStarted = true;
     _notificationHubBloc.add(
       InitializeNotificationHubEvent(
         driverId: FirebaseAuth.instance.currentUser?.uid ?? '',
@@ -71,7 +71,9 @@ class _DriverShellState extends State<DriverShell> with WidgetsBindingObserver {
     final userId = FirebaseAuth.instance.currentUser?.uid;
     _logger.d('Creating NotificationHubBloc with userId: $userId');
     _notificationHubBloc = NotificationHubBloc(
-      fcmService: context.read<FCMService>(),
+      fcmService: FCMService(),
+      registration: context.read<DeviceRegistration>(),
+      currentUid: () => FirebaseAuth.instance.currentUser?.uid,
     );
     _logger.d('Checking permission before initializing notifications');
     _startAlerts(context.read<PermissionsBloc>().state);
