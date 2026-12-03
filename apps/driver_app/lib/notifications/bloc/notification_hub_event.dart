@@ -1,30 +1,14 @@
 part of 'notification_hub_bloc.dart';
 
-abstract class NotificationHubEvent extends Equatable {
-  const NotificationHubEvent();
-
-  @override
-  List<Object?> get props => [];
-}
-
-class InitializeNotificationHubEvent extends NotificationHubEvent {
-  final String driverId;
-
-  const InitializeNotificationHubEvent({required this.driverId});
-
-  @override
-  List<Object?> get props => [driverId];
-}
-
-class NotificationReceivedEvent extends NotificationHubEvent {
-  final RemoteMessage message;
-
-  const NotificationReceivedEvent({required this.message});
-
-  @override
-  List<Object?> get props => [message];
-}
-
-class DisconnectNotificationHubEvent extends NotificationHubEvent {
-  const DisconnectNotificationHubEvent();
+@freezed
+sealed class NotificationHubEvent with _$NotificationHubEvent {
+  const factory NotificationHubEvent.initialize({required String driverId}) =
+      InitializeNotificationHubEvent;
+  const factory NotificationHubEvent.received({
+    required RemoteMessage message,
+  }) = NotificationReceivedEvent;
+  const factory NotificationHubEvent.disconnect() =
+      DisconnectNotificationHubEvent;
+  const factory NotificationHubEvent.status(DeviceRegistrationStatus status) =
+      RegistrationStatusChanged;
 }

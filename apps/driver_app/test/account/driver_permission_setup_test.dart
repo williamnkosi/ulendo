@@ -4,7 +4,6 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:driver_app/account/driver_permission_setup.dart';
 import 'package:driver_app/home/widgets/driver_readiness_panel.dart';
 import 'package:driver_app/notifications/bloc/notification_hub_bloc.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,14 +29,10 @@ void main() {
     () {
       expect(driverAccessGranted(denied), isFalse);
       expect(driverAccessGranted(const PermissionsDriverGranted()), isTrue);
-      expect(driverAlertsConnected(const FCMReady()), isFalse);
-      expect(driverAlertsConnected(const FCMReady(fcmToken: 'token')), isTrue);
-      expect(
-        driverAlertsConnected(
-          const NotificationReceivedState(message: RemoteMessage()),
-        ),
-        isTrue,
-      );
+      expect(driverAlertsConnected(const FCMReady()), isTrue);
+      expect(driverAlertsConnected(const FCMInitial()), isFalse);
+      expect(driverAlertsConnected(const FCMInitializing()), isFalse);
+      expect(driverAlertsConnected(const FCMError('unavailable')), isFalse);
     },
   );
 

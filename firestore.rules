@@ -3,6 +3,9 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // Only authenticated, validated Admin callables manage device ownership.
+    match /driver_devices/{deviceId} {
+      allow read, write: if false;
+    }
     match /rider_devices/{deviceId} {
       allow read, write: if false;
     }

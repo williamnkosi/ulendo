@@ -9,9 +9,8 @@ import '../../rides/bloc/ride_management_bloc.dart';
 import '../driver_gps_cubit.dart';
 
 bool driverAlertsConnected(NotificationHubState state) => switch (state) {
-  FCMReady(:final fcmToken) => fcmToken != null && fcmToken.isNotEmpty,
-  NotificationReceivedState() => true,
-  _ => false,
+  FCMReady() => true,
+  FCMInitial() || FCMInitializing() || FCMError() => false,
 };
 
 class DriverOnlineReadiness extends InheritedWidget {

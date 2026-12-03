@@ -99,6 +99,61 @@ void main() {
     expect(registration.status, DeviceRegistrationStatus.registered);
     expect(tokens.events.hasListener, true);
   });
+  test(
+    'revoked consent clears ready and restored consent registers again',
+    () async {
+      registration.start();
+      await settle();
+      expect(registration.status, DeviceRegistrationStatus.registered);
+      tokens.get = () async => null;
+      registration.retry();
+      await settle();
+      expect(registration.status, DeviceRegistrationStatus.unavailable);
+      expect(api.writes, ['A:one']);
+      tokens.get = () async => 'one';
+      registration.retry();
+      await settle();
+      expect(registration.status, DeviceRegistrationStatus.registered);
+      expect(api.writes, ['A:one', 'A:one']);
+      expect(api.removals, isEmpty);
+    },
+  );
+  test(
+    'optional setup cannot strand session after conditional cleanup',
+    () async {
+      registration.start();
+      await settle();
+      tokens.invalidate = () async => throw DeviceTokenSetupUnavailable();
+      await registration.prepareForSignOut('A');
+      expect(api.records, {'other-device': 'A'});
+      expect(api.removals, ['A:one']);
+    },
+  );
+  test(
+    'optional setup does not bypass unresolved registration cleanup',
+    () async {
+      registration.start();
+      await settle();
+      tokens.invalidate = () async => throw DeviceTokenSetupUnavailable();
+      api.beforeRemove = () async => throw StateError('offline');
+      await expectLater(registration.prepareForSignOut('A'), throwsStateError);
+      expect(api.records['one'], 'A');
+      expect(tokens.deletions, 0);
+    },
+  );
+  test(
+    'refresh stream failure invalidates ready until retry acknowledgement',
+    () async {
+      registration.start();
+      await settle();
+      tokens.events.addError(StateError('permission revoked'));
+      await settle();
+      expect(registration.status, DeviceRegistrationStatus.unavailable);
+      registration.retry();
+      await settle();
+      expect(registration.status, DeviceRegistrationStatus.registered);
+    },
+  );
   test('unauthenticated startup waits for later sign in', () async {
     uid = null;
     registration.start();

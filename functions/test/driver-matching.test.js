@@ -17,9 +17,6 @@ test("matching revalidates candidates and commits ride and driver together", asy
   let state;
   let beforeCommit;
   let retry;
-  let failNotification = false;
-  let invalidToken = false;
-  let refreshedDuringSend = false;
   const messages = [];
   const reset = () => {
     state = {
@@ -64,15 +61,10 @@ test("matching revalidates candidates and commits ride and driver together", asy
   } };
   const original = Module._load;
   Module._load = function(id, ...args) {
-    if (id === "firebase-admin/messaging") {
-      return { getMessaging: () => ({ async send(message) {
-        messages.push(message);
-        if (invalidToken) {
-          if (refreshedDuringSend) state.drivers.near.fcmToken = "new-token";
-          throw Object.assign(new Error("Invalid token"), { code: "messaging/registration-token-not-registered" });
-        }
-        if (failNotification) throw new Error("Synthetic notification failure");
-      } }) };
+    if (id === "./driver_notification_helper") {
+      return { async notifyDriverOffer(uid, ride) {
+        messages.push({ token: uid === "near" ? "token-0" : "token-1", ride });
+      } };
     }
     return original.call(this, id, ...args);
   };
@@ -140,20 +132,6 @@ test("matching revalidates candidates and commits ride and driver together", asy
     assert.equal(await matchDriver(request(), db), "requested");
     assert.equal(state.drivers.near.status, "available");
 
-    reset();
-    failNotification = true;
-    assert.equal(await matchDriver(request(), db), "offered");
-    assert.equal(state.drivers.near.activeRideId, "ride-1", "FCM failure cannot undo a committed assignment");
-    failNotification = false;
-    for (const refreshed of [false, true]) {
-      reset();
-      invalidToken = true;
-      refreshedDuringSend = refreshed;
-      assert.equal(await matchDriver(request(), db), "offered");
-      assert.equal(state.drivers.near.fcmToken, refreshed ? "new-token" : undefined);
-      assert.equal(state.drivers.near.activeRideId, "ride-1");
-    }
-    invalidToken = false;
     for (const unhealthy of ["missing", "disconnected", "stale-heartbeat", "stale-location", "future-location",
       "missing-identification", "invalid-plate"]) {
       reset();

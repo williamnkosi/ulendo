@@ -57,7 +57,7 @@ void main() {
     whenListen(
       alerts,
       const Stream<NotificationHubState>.empty(),
-      initialState: const FCMReady(fcmToken: 'test-token'),
+      initialState: const FCMReady(),
     );
     when(() => rides.isOnline).thenReturn(false);
     when(() => rides.canChangeAvailability).thenReturn(false);

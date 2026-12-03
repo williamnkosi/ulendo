@@ -1,10 +1,12 @@
+import 'dart:async';
+
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:driver_app/services/driver_auth_repository.dart';
 import 'package:driver_app/services/ride_management_service.dart';
-import 'package:ulendo_core/messaging/fcm_service.dart';
+import 'package:ulendo_core/messaging/messaging.dart';
 
 class MockAuth extends Mock implements FirebaseAuth {}
 
@@ -20,7 +22,7 @@ class MockUser extends Mock implements User {}
 
 class MockCommands extends Mock implements RideManagementService {}
 
-class MockNotifications extends Mock implements FCMService {}
+class MockNotifications extends Mock implements DeviceRegistration {}
 
 void main() {
   setUpAll(() => registerFallbackValue(() async {}));
@@ -58,16 +60,17 @@ void main() {
         password: any(named: 'password'),
       ),
     ).thenAnswer((_) async => MockCredential());
-    when(() => notifications.isInitialized).thenReturn(true);
-    when(() => notifications.deleteFCMToken(driverId: 'driver'))
+    when(() => notifications.status)
+        .thenReturn(DeviceRegistrationStatus.registered);
+    when(() => notifications.prepareForSignOut('driver'))
         .thenAnswer((_) async {});
-    when(() => notifications.initialize('driver')).thenAnswer((_) async {});
+
     when(() => commands.signOutSafely(any())).thenAnswer(
       (call) => (call.positionalArguments.single as Future<void> Function())(),
     );
     repository = DriverAuthRepository(
       commands: commands,
-      notifications: notifications,
+      registration: notifications,
       firebaseAuth: auth,
       functions: functions,
     );
@@ -87,11 +90,29 @@ void main() {
       verifyNever(() => auth.signOut());
     },
   );
+  test('duplicate signout shares cleanup and auth operation', () async {
+    final pending = Completer<void>();
+    when(() => notifications.prepareForSignOut('driver'))
+        .thenAnswer((_) => pending.future);
+    final first = repository.signOut();
+    final second = repository.signOut();
+    expect(identical(first, second), isTrue);
+    pending.complete();
+    await Future.wait([first, second]);
+    verify(() => notifications.prepareForSignOut('driver')).called(1);
+    verify(() => auth.signOut()).called(1);
+  });
+  test('SDK signout failure retries current-account registration', () async {
+    when(() => auth.signOut()).thenThrow(StateError('SDK unavailable'));
+    await expectLater(repository.signOut(), throwsStateError);
+    verify(() => notifications.prepareForSignOut('driver')).called(1);
+    verify(() => notifications.retry()).called(1);
+  });
   test('unfinished setup can sign out without driver commands or notification setup', () async {
     await repository.signOut();
     verify(() => auth.signOut()).called(1);
     verifyNever(() => commands.signOutSafely(any()));
-    verifyNever(() => notifications.initialize(any()));
+    verify(() => notifications.prepareForSignOut('driver')).called(1);
   });
   test('enrolled and legacy drivers confirm offline and clean notifications before signout', () async {
     when(() => result.data)
@@ -99,7 +120,7 @@ void main() {
     await repository.signOut();
     verifyInOrder([
       () => commands.signOutSafely(any()),
-      () => notifications.deleteFCMToken(driverId: 'driver'),
+      () => notifications.prepareForSignOut('driver'),
       () => auth.signOut(),
     ]);
   });
@@ -112,10 +133,10 @@ void main() {
   });
   test('notification cleanup failure preserves authentication', () async {
     when(() => result.data).thenReturn({'needsOffline': true});
-    when(() => notifications.deleteFCMToken(driverId: 'driver'))
+    when(() => notifications.prepareForSignOut('driver'))
         .thenThrow(StateError('offline'));
     await expectLater(repository.signOut(), throwsStateError);
     verifyNever(() => auth.signOut());
-    verify(() => notifications.initialize('driver')).called(1);
+    verify(() => notifications.retry()).called(1);
   });
 }

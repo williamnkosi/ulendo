@@ -15,8 +15,6 @@ export interface DriverState {
   location?: DriverLocation;
   geohash?: string;
   activeRideId?: string;
-  fcmToken?: string;
-  fcmTokenUpdatedAt?: number | string;
 }
 
 export interface DriverDetails {

@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
+import 'package:ulendo_core/messaging/messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -13,9 +16,56 @@ class _User extends Mock implements User {}
 
 class _Repository extends Mock implements AuthRepository {}
 
+class _Messaging extends Mock implements FirebaseMessaging {}
+
+class _Registrations extends Mock implements DeviceRegistrationRepository {}
+
 void main() {
   late FirebaseAuth auth;
   late User user;
+
+  testWidgets('adapter-backed invalid session recovers without APNs setup', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final messaging = _Messaging();
+    when(() => messaging.getAPNSToken()).thenAnswer((_) async => null);
+    final registrations = _Registrations();
+    final lifecycle = RiderDeviceRegistration(
+      tokens: FirebaseDeviceTokenService(messaging: messaging),
+      registrations: registrations,
+      currentUid: () => auth.currentUser?.uid,
+      authChanges: const Stream.empty(),
+    );
+    addTearDown(lifecycle.dispose);
+    final repository = AuthRepository(
+      firebaseAuth: auth,
+      beforeSignOut: lifecycle.prepareForSignOut,
+    );
+    when(() => user.reload())
+        .thenThrow(FirebaseAuthException(code: 'user-disabled'));
+    when(() => auth.signOut()).thenAnswer((_) async {
+      when(() => auth.currentUser).thenReturn(null);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RiderSessionGate(
+          auth: auth,
+          authRepository: repository,
+          onValidated: lifecycle.start,
+          child: const Text('Recovered'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Recovered'), findsOneWidget);
+    verify(() => auth.signOut()).called(1);
+    verifyNever(() => messaging.deleteToken());
+    verifyNever(() => messaging.getToken());
+    verifyZeroInteractions(registrations);
+    debugDefaultTargetPlatformOverride = null;
+  });
 
   setUp(() {
     auth = _Auth();

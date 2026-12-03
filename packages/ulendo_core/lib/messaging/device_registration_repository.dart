@@ -17,9 +17,14 @@ abstract interface class DeviceRegistrationRepository {
 
 class FirebaseDeviceRegistrationRepository
     implements DeviceRegistrationRepository {
-  FirebaseDeviceRegistrationRepository({FirebaseFunctions? functions})
-    : _functions = functions ?? FirebaseFunctions.instance;
+  FirebaseDeviceRegistrationRepository({
+    FirebaseFunctions? functions,
+    this.registerEndpoint = 'registerRiderDeviceFunction',
+    this.unregisterEndpoint = 'unregisterRiderDeviceFunction',
+  }) : _functions = functions ?? FirebaseFunctions.instance;
   final FirebaseFunctions _functions;
+  final String registerEndpoint;
+  final String unregisterEndpoint;
 
   @override
   Future<void> register({
@@ -29,7 +34,7 @@ class FirebaseDeviceRegistrationRepository
     required String platform,
     String? previousToken,
   }) async {
-    await _functions.httpsCallable('registerRiderDeviceFunction').call<void>({
+    await _functions.httpsCallable(registerEndpoint).call<void>({
       'accountUid': uid,
       'token': token,
       'registrationId': registrationId,
@@ -44,10 +49,19 @@ class FirebaseDeviceRegistrationRepository
     required String token,
     required String registrationId,
   }) async {
-    await _functions.httpsCallable('unregisterRiderDeviceFunction').call<void>({
+    await _functions.httpsCallable(unregisterEndpoint).call<void>({
       'accountUid': uid,
       'token': token,
       'registrationId': registrationId,
     });
   }
+}
+
+class FirebaseDriverDeviceRegistrationRepository
+    extends FirebaseDeviceRegistrationRepository {
+  FirebaseDriverDeviceRegistrationRepository({super.functions})
+    : super(
+        registerEndpoint: 'registerDriverDeviceFunction',
+        unregisterEndpoint: 'unregisterDriverDeviceFunction',
+      );
 }

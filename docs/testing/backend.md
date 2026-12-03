@@ -81,3 +81,17 @@ Record the command, runtime, revision/working-tree state, actual exit status,
 and unresolved failures alongside local evidence. Keep individual run reports
 and logs out of tracked behavior documentation. Deployment and device smoke
 checks are separate from these local tests.
+
+## Driver notification registrations
+
+Updated drivers register each device through authenticated
+`registerDriverDeviceFunction` / `unregisterDriverDeviceFunction` callables.
+Firestore `driver_devices` is the sole offer-token source. Old app versions
+must update to register; legacy RTDB fields are inert and cannot be created or
+changed by clients (deletion remains allowed). There is no automatic backfill
+or legacy dual-send.
+
+The harness includes driver device canonical-record, ownership/session race,
+conditional invalid-token cleanup and deny-all client rules tests. Focused
+`driver-device-registration.test.js` and `driver-notification.test.js` helper
+tests cover validation and bounded multi-device delivery without real FCM.

@@ -60,8 +60,8 @@
         "status": { ".validate": "newData.val() === data.val()" },
         "activeRideId": { ".validate": "newData.val() === data.val()" },
         "geohash": { ".validate": "newData.isString() && newData.val().length <= 32" },
-        "fcmToken": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 4096" },
-        "fcmTokenUpdatedAt": { ".validate": "newData.isNumber() && (newData.val() === now || newData.val() === data.val())" },
+        "fcmToken": { ".validate": "newData.val() === data.val()" },
+        "fcmTokenUpdatedAt": { ".validate": "newData.val() === data.val()" },
         "$other": { ".validate": false },
         "identification": {
           ".validate": "newData.hasChildren(['name', 'vehicleMake', 'vehicleModel', 'vehicleColor', 'plate'])",

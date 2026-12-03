@@ -1,4 +1,5 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -13,8 +14,8 @@ import 'package:ulendo_ui/ulendo_ui.dart';
 import 'app_router.dart';
 import 'services/driver_auth_repository.dart';
 import 'services/ride_management_service.dart';
-
-import 'package:ulendo_core/messaging/fcm_service.dart';
+import 'services/driver_session_validation_repository.dart';
+import 'session_gate.dart';
 
 import 'firebase_options.dart';
 
@@ -101,17 +102,30 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> {
   late final DriverAppRouter _appRouter;
   final _commands = RideManagementService();
-  final _notifications = FCMService();
+  late final DeviceRegistration _registration;
+  late final DriverSessionValidationRepository _validation;
 
   @override
   void initState() {
     super.initState();
+    final auth = FirebaseAuth.instance;
+    _registration = DeviceRegistration(
+      tokens: FirebaseDeviceTokenService(),
+      registrations: FirebaseDriverDeviceRegistrationRepository(),
+      currentUid: () => auth.currentUser?.uid,
+      authChanges: auth.authStateChanges().map((user) => user?.uid),
+    );
+    _validation = DriverSessionValidationRepository(
+      auth: auth,
+      registration: _registration,
+    );
     _appRouter = DriverAppRouter();
   }
 
   @override
   void dispose() {
     _appRouter.dispose();
+    unawaited(_registration.dispose());
     super.dispose();
   }
 
@@ -120,7 +134,7 @@ class _MyAppState extends State<MyApp> {
     return MultiRepositoryProvider(
       providers: [
         RepositoryProvider<RideManagementService>.value(value: _commands),
-        RepositoryProvider<FCMService>.value(value: _notifications),
+        RepositoryProvider<DeviceRegistration>.value(value: _registration),
       ],
       child: MultiBlocProvider(
         providers: [
@@ -128,7 +142,7 @@ class _MyAppState extends State<MyApp> {
             create: (_) => AuthBloc(
               authRepository: DriverAuthRepository(
                 commands: _commands,
-                notifications: _notifications,
+                registration: _registration,
               ),
             )..add(const AuthStarted()),
           ),
@@ -136,6 +150,11 @@ class _MyAppState extends State<MyApp> {
         child: MaterialApp.router(
           theme: buildAppTheme(),
           routerConfig: _appRouter.router,
+          builder: (_, child) => DriverSessionGate(
+            repository: _validation,
+            onValidated: _registration.start,
+            child: child!,
+          ),
         ),
       ),
     );

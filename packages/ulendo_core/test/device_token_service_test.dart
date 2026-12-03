@@ -32,6 +32,39 @@ void main() {
 
   tearDown(() => debugDefaultTargetPlatformOverride = null);
 
+  test('missing APNs has explicit unavailable deletion result', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    when(() => messaging.getAPNSToken()).thenAnswer((_) async => null);
+    await expectLater(
+      tokens.delete(),
+      throwsA(isA<DeviceTokenSetupUnavailable>()),
+    );
+    verifyNever(() => messaging.deleteToken());
+  });
+
+  test('real native deletion failures propagate when APNs exists', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    when(() => messaging.deleteToken()).thenThrow(StateError('native failure'));
+    await expectLater(tokens.delete(), throwsStateError);
+  });
+
+  test('adapter-backed lifecycle permits recovery before APNs setup', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    when(() => messaging.onTokenRefresh)
+        .thenAnswer((_) => const Stream.empty());
+    when(() => messaging.getAPNSToken()).thenAnswer((_) async => null);
+    final registration = DeviceRegistration(
+      tokens: tokens,
+      registrations: _Registrations(),
+      currentUid: () => 'A',
+      authChanges: const Stream.empty(),
+    );
+    await registration.prepareForSignOut('A');
+    verifyNever(() => messaging.deleteToken());
+    verifyNever(() => messaging.getToken());
+    await registration.dispose();
+  });
+
   for (final status in [
     AuthorizationStatus.denied,
     AuthorizationStatus.notDetermined,

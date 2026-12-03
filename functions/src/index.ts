@@ -1,3 +1,5 @@
+export { registerDriverDeviceFunction, unregisterDriverDeviceFunction }
+  from "./users/register_driver_device_callable";
 export { onUserCreatedFunction } from "./users/on_user_created_trigger";
 export { registerRiderDeviceFunction, unregisterRiderDeviceFunction }
   from "./users/register_rider_device_callable";

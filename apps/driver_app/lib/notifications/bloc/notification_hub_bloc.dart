@@ -1,123 +1,114 @@
-import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:equatable/equatable.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:logger/logger.dart';
-import 'package:ulendo_core/messaging/fcm_service.dart';
+import 'dart:async';
 
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:ulendo_core/messaging/messaging.dart';
 part 'notification_hub_event.dart';
 part 'notification_hub_state.dart';
+part 'notification_hub_bloc.freezed.dart';
 
-/// Central notification hub for managing Firebase Cloud Messaging
-/// Handles FCM initialization, token management, and message handler registration
+/// Ready requires a current backend acknowledgement, never message receipt.
 class NotificationHubBloc
     extends Bloc<NotificationHubEvent, NotificationHubState> {
-  final FCMService _fcmService;
-  final Logger _logger = Logger(
-    printer: PrefixPrinter(
-      PrettyPrinter(methodCount: 0),
-      info: '[NotificationHubBloc]',
-      error: '[NotificationHubBloc]',
-      warning: '[NotificationHubBloc]',
-      debug: '[NotificationHubBloc]',
-    ),
-  );
-
-  NotificationHubBloc({required FCMService fcmService})
-    : _fcmService = fcmService,
-      super(const FCMInitial()) {
-    on<InitializeNotificationHubEvent>(_onInitialize);
-    on<NotificationReceivedEvent>(_onNotificationReceived);
-    on<DisconnectNotificationHubEvent>(_onDisconnect);
-  }
-
-  /// Initialize FCM and set up message handlers
-  Future<void> _onInitialize(
-    InitializeNotificationHubEvent event,
-    Emitter<NotificationHubState> emit,
-  ) async {
-    try {
-      _logger.i('Starting FCM initialization for driver: ${event.driverId}');
-      emit(const FCMInitializing());
-
-      // Initialize FCM service with driver ID
-      _logger.d('Calling FCMService.initialize()');
-      await _fcmService.initialize(event.driverId);
-      _logger.d('FCMService.initialize() completed');
-
-      if (isClosed || !_fcmService.isInitialized) return;
-
-      // Get current FCM token
-      _logger.d('Getting FCM token');
-      final token = await _fcmService.getToken();
-      _logger.d('FCM token obtained: ${token?.substring(0, 20)}...');
-
-      if (isClosed || !_fcmService.isInitialized) return;
-
-      // Setup foreground message handler (app is open)
-      // Synchronous to ensure subscription is set up immediately
-      _logger.d('Setting up foreground message handler');
-      _fcmService.setupForegroundMessageHandler((message) {
-        _logger.i('Foreground notification dispatched to bloc');
-        if (!isClosed) add(NotificationReceivedEvent(message: message));
-      });
-      _logger.d('Foreground message handler setup completed');
-
-      // Setup message opened handler (user taps notification)
-      // Synchronous to ensure subscription is set up immediately
-      _logger.d('Setting up message opened handler');
-      _fcmService.setupMessageOpenedHandler((message) {
-        _logger.i('Message opened notification dispatched to bloc');
-        if (!isClosed) add(NotificationReceivedEvent(message: message));
-      });
-      _logger.d('Message opened handler setup completed');
-
-      _logger.i('FCM initialization completed successfully');
-      emit(FCMReady(fcmToken: token));
-    } catch (e) {
-      _logger.e('FCM initialization failed', error: e);
-      if (!isClosed)
-        emit(FCMError('Failed to initialize notifications: ${e.toString()}'));
-    }
-
-    return;
-  }
-
-  /// Handle incoming notification
-  Future<void> _onNotificationReceived(
-    NotificationReceivedEvent event,
-    Emitter<NotificationHubState> emit,
-  ) async {
-    try {
-      _logger.i(
-        'Processing notification: ${event.message.notification?.title}',
+  NotificationHubBloc({
+    required FCMService fcmService,
+    required this.registration,
+    required this.currentUid,
+  }) : _messages = fcmService,
+       super(const FCMInitial()) {
+    on<InitializeNotificationHubEvent>((event, emit) {
+      _uid = event.driverId;
+      if (_uid.isEmpty || currentUid() != _uid) {
+        emit(const FCMInitial());
+        return;
+      }
+      _listen();
+      _streamFailed = false;
+      registration.retry();
+      _publish(
+        _streamFailed
+            ? DeviceRegistrationStatus.unavailable
+            : registration.status,
+        emit,
       );
-      // Emit the notification received state so other BLoCs can react
-      emit(NotificationReceivedState(message: event.message));
-    } catch (e) {
-      _logger.e('Error processing notification', error: e);
-      emit(FCMError('Error processing notification: ${e.toString()}'));
+    });
+    on<RegistrationStatusChanged>((event, emit) {
+      if (currentUid() != _uid) {
+        emit(const FCMInitial());
+        return;
+      }
+      _publish(
+        _streamFailed
+            ? DeviceRegistrationStatus.unavailable
+            : registration.status,
+        emit,
+      );
+    });
+    on<NotificationReceivedEvent>((event, emit) {
+      // Ride routing follows RTDB assignment, including push-free recovery.
+      if (currentUid() != _uid) emit(const FCMInitial());
+    });
+    on<DisconnectNotificationHubEvent>((event, emit) async {
+      _uid = '';
+      await _subscription?.cancel();
+      _subscription = null;
+      await _messages.dispose();
+      if (!isClosed) emit(const FCMInitial());
+    });
+  }
+  final FCMService _messages;
+  final DeviceRegistration registration;
+  final String? Function() currentUid;
+  StreamSubscription<DeviceRegistrationStatus>? _subscription;
+  String _uid = '';
+  bool _streamFailed = false;
+
+  void _listen() {
+    _subscription ??= registration.statuses.listen(
+      (status) {
+        _streamFailed = false;
+        if (!isClosed) add(RegistrationStatusChanged(status));
+      },
+      onError: (Object _) {
+        _streamFailed = true;
+        if (!isClosed) {
+          add(
+            const RegistrationStatusChanged(
+              DeviceRegistrationStatus.unavailable,
+            ),
+          );
+        }
+      },
+    );
+    void received(RemoteMessage message) {
+      if (!isClosed && currentUid() == _uid) {
+        add(NotificationReceivedEvent(message: message));
+      }
     }
+
+    _messages.setupForegroundMessageHandler(received);
+    _messages.setupMessageOpenedHandler(received);
   }
 
-  /// Handle disconnection and cleanup
-  Future<void> _onDisconnect(
-    DisconnectNotificationHubEvent event,
+  void _publish(
+    DeviceRegistrationStatus status,
     Emitter<NotificationHubState> emit,
-  ) async {
-    try {
-      _logger.d('Disconnecting notification hub');
-      await _fcmService.deleteFCMToken();
-      _logger.i('Notification hub disconnected successfully');
-      emit(const FCMInitial());
-    } catch (e) {
-      _logger.e('Failed to disconnect notification hub', error: e);
-      emit(FCMError('Failed to disconnect: ${e.toString()}'));
-    }
+  ) {
+    emit(switch (status) {
+      DeviceRegistrationStatus.idle => const FCMInitial(),
+      DeviceRegistrationStatus.registering => const FCMInitializing(),
+      DeviceRegistrationStatus.registered => const FCMReady(),
+      DeviceRegistrationStatus.unavailable => const FCMError(
+        'Notifications unavailable. Enable notifications and retry.',
+      ),
+    });
   }
 
   @override
   Future<void> close() async {
-    await _fcmService.dispose();
+    await _subscription?.cancel();
+    await _messages.dispose();
     return super.close();
   }
 }
