@@ -108,6 +108,7 @@ service-account*.json
 
 # Local feature pipeline handoffs
 /.pipeline/
+/.cache/pipeline-dependencies.json
 
 # Isolated backend test caches and logs
 /.cache/backend-tests/

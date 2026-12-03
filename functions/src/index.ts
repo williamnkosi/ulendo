@@ -1,4 +1,6 @@
 export { onUserCreatedFunction } from "./users/on_user_created_trigger";
+export { registerRiderDeviceFunction, unregisterRiderDeviceFunction }
+  from "./users/register_rider_device_callable";
 export { completeRiderProfileFunction }
   from "./users/complete_rider_profile_callable";
 export { registerDriverFunction, getDriverEnrollmentFunction,

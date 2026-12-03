@@ -5,24 +5,34 @@
 
 Run from the repository root using Python 3.9+. The parent records measurements;
 specialists provide evidence. No additional agent or external service is required.
-Artifacts remain in the ignored `.pipeline/` directory. Do not store prompts,
+Artifacts remain temporarily in the ignored `.pipeline/` directory. Do not store prompts,
 credentials, or raw session contents in events.
+
+After explicit user acceptance, follow AGENTS.md's cleanup rule: record acceptance,
+finish telemetry, and delete all run directories belonging to that stable task ID,
+including prior attempts and revisions. Do not archive copies. Keep evidence while
+work is blocked or awaiting acceptance. Reports and scorecards cover retained runs
+only; cleanup intentionally removes accepted tasks from future aggregate reports.
+Report cleanup in chat instead of linking to files that have been deleted.
 
 Initialize a unique directory before the planner (replace example identifiers and
 the commit with actual values). Do not create the directory beforehand:
 
 ```sh
-python3 scripts/evaluate_pipeline.py init .pipeline/ULENDO-8-run-001 --task-id ULENDO-8-feature --issue-id ULENDO-8 --task-type feature --base-commit ACTUAL_COMMIT
-python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-8-run-001 stage --name planner --result started
-python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-8-run-001 stage --name planner --result completed
-python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-8-run-001 stage --name firebase_coder --result skipped --reason 'No backend scope'
-python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-8-run-001 check --name 'flutter analyze' --result blocked --reason 'SDK unavailable'
-python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-8-run-001 review --result approve
-python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-8-run-001 finish --result completed --commit ACTUAL_FINAL_COMMIT --criteria-met
+python3 scripts/evaluate_pipeline.py init .pipeline/ULENDO-rider-experience-run-001 --task-id ULENDO-rider-experience --task-type feature --base-commit ACTUAL_COMMIT
+python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-rider-experience-run-001 stage --name planner --result started
+python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-rider-experience-run-001 stage --name planner --result completed
+python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-rider-experience-run-001 stage --name firebase_coder --result skipped --reason 'No backend scope'
+python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-rider-experience-run-001 check --name 'flutter analyze' --result blocked --reason 'SDK unavailable'
+python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-rider-experience-run-001 review --result approve
+python3 scripts/evaluate_pipeline.py event .pipeline/ULENDO-rider-experience-run-001 finish --result completed --commit ACTUAL_FINAL_COMMIT --criteria-met
 python3 scripts/evaluate_pipeline.py report
 ```
 
-Use `--help` on any command for its arguments. Record start and terminal events for
+Use `--help` on any command for its arguments.
+Issue numbers are optional: omit `--issue-id` when none was supplied;
+never invent or increment one. Use a descriptive stable task ID across retries.
+Record start and terminal events for
 each agent. Record check attempts once, including failures before a rerun; only
 required checks belong in these counters. Mark unexecuted checks blocked or skipped,
 with reasons. `completed` means the requested pipeline stages finished, even if
@@ -36,6 +46,15 @@ Record explicit acceptance with `event DIRECTORY acceptance --accepted`, or expl
 rejection with `--no-accepted`. Until observed, acceptance is null. This event may
 arrive after the pipeline finishes. Keep a stable task ID across revision runs;
 different task types, such as architecture reviews and features, need distinct IDs.
+
+Before any agent dispatch, enforce AGENTS.md's
+stage checkpoint gate. Record a stage invalidation using a stage event with
+`--result blocked --reason 'Checkpoint invalidated: specific reason and affected inputs'`. Completed
+stages reused on resume are not new executions or additional passes. Recovery
+continues in the existing run directory; if a blocked finish already exists,
+append actual recovery events but retain that finish as historical. Report the
+recovered outcome in the checkpoint and chat; the current metrics schema does not
+support reopening a finished run, so its status remains the earlier blocked result.
 
 The scorecard deduplicates tasks across retries and uses the earliest observed
 review for first-pass approval. Checks are execution counts. Blocked and skipped

@@ -68,23 +68,29 @@ after(async () => {
 test("signup enrollment grants role and authority and respects operator revocation", async () => {
   const { registerDriverFunction } = require("../../lib/users/register_driver_callable");
   const context = { auth: { uid: "near", token: { email: "driver@example.test" } } };
+  const enrollment = { accountUid: "near", fields: {
+    firstName: "Preserved", lastName: "Banda", phoneNumber: "+265991234567",
+    vehicleMake: "Toyota", vehicleModel: "Corolla", vehicleYear: "2020",
+    vehicleColor: "Silver", plate: "ABC123",
+  } };
   await db.ref("driver_approvals/near").remove();
   await firestore.doc("users/near").set({ role: ["rider"], firstName: "Preserved" });
   try {
-    await registerDriverFunction.run({}, context);
-    await registerDriverFunction.run({}, context);
+    await registerDriverFunction.run(enrollment, context);
+    await registerDriverFunction.run(enrollment, context);
     const profile = (await firestore.doc("users/near").get()).data();
     assert.deepEqual(profile.role, ["rider", "driver"]);
     assert.equal(profile.firstName, "Preserved");
     assert.equal(profile.driverApprovalStatus, "approved");
     assert.equal((await db.ref("driver_approvals/near").get()).val(), true);
     await db.ref("driver_approvals/near").set(false);
-    await assert.rejects(registerDriverFunction.run({}, context), (e) => e.code === "permission-denied");
+    await assert.rejects(registerDriverFunction.run(enrollment, context), (e) => e.code === "permission-denied");
     assert.equal((await db.ref("driver_approvals/near").get()).val(), false);
     await firestore.doc("users/near").update({ driverApprovalStatus: "revoked" });
-    await assert.rejects(registerDriverFunction.run({}, context), (e) => e.code === "permission-denied");
+    await assert.rejects(registerDriverFunction.run(enrollment, context), (e) => e.code === "permission-denied");
   } finally {
     await firestore.doc("users/near").set({ role: ["driver"] });
+    await firestore.doc("driver_enrollments/near").delete();
   }
 });
 
