@@ -100,6 +100,25 @@ void main() {
     expect(tokens.events.hasListener, true);
   });
   test(
+    'revoked consent clears ready and restored consent registers again',
+    () async {
+      registration.start();
+      await settle();
+      expect(registration.status, DeviceRegistrationStatus.registered);
+      tokens.get = () async => null;
+      registration.retry();
+      await settle();
+      expect(registration.status, DeviceRegistrationStatus.unavailable);
+      expect(api.writes, ['A:one']);
+      tokens.get = () async => 'one';
+      registration.retry();
+      await settle();
+      expect(registration.status, DeviceRegistrationStatus.registered);
+      expect(api.writes, ['A:one', 'A:one']);
+      expect(api.removals, isEmpty);
+    },
+  );
+  test(
     'optional setup cannot strand session after conditional cleanup',
     () async {
       registration.start();

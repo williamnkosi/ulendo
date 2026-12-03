@@ -66,6 +66,23 @@ test("only permanent individual failures remove exact observed registrations", a
   } });
   assert.deepEqual([...f.records.values()].map((record) => record.data().token), ["token-2", "token-3", "token-4"]);
 });
+test("mixed batch responses clean the indexed device and retain total-failure batches", async () => {
+  const f = fixture(1001);
+  const batches = [];
+  await notifyDriverOffer("driver", ride, f.db, { async sendEachForMulticast(message) {
+    batches.push(message.tokens);
+    if (batches.length === 1) throw new Error("unclassified batch failure");
+    return { responses: message.tokens.map((token) => token === "token-999" ?
+      { success: false, error: { code: "messaging/invalid-registration-token" } } :
+      { success: true }), failureCount: batches.length === 2 ? 1 : 0 };
+  } });
+  assert.deepEqual(batches.map((tokens) => tokens.length), [500, 500, 1]);
+  assert.equal(f.records.size, 1000);
+  assert.equal(f.records.has(driverDeviceId("token-999")), false);
+  for (const token of ["token-0", "token-499", "token-500", "token-998", "token-1000"]) {
+    assert.equal(f.records.has(driverDeviceId(token)), true, token);
+  }
+});
 test("late permanent errors preserve refresh, session replacement and ownership transfer", async () => {
   for (const changed of [{}, { registrationId: "b".repeat(32) }, { uid: "other" }]) {
     const f = fixture();

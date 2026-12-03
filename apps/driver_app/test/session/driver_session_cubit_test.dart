@@ -21,6 +21,54 @@ void main() {
     expect(cubit.state, const DriverSessionChecking());
     return cubit.close();
   });
+  test(
+    'concurrent validation and sign out cannot duplicate recovery',
+    () async {
+      final pending = Completer<DriverSessionValidation>();
+      when(() => repo.validate()).thenAnswer((_) => pending.future);
+      final cubit = DriverSessionCubit(repo);
+      addTearDown(cubit.close);
+      final first = cubit.validate();
+      await cubit.validate();
+      await cubit.signOut();
+      verify(() => repo.validate()).called(1);
+      verifyNever(() => repo.recover('A'));
+      pending.complete(DriverSessionValidation.valid);
+      await first;
+      expect(cubit.state, const DriverSessionReady());
+    },
+  );
+  test(
+    'failed recovery keeps gate closed and explicit retry recovers',
+    () async {
+      when(() => repo.validate())
+          .thenAnswer((_) async => DriverSessionValidation.invalid);
+      when(() => repo.recover('A')).thenThrow(StateError('cleanup failed'));
+      final cubit = DriverSessionCubit(repo);
+      addTearDown(cubit.close);
+      await cubit.validate();
+      expect(cubit.state, const DriverSessionFailure());
+      expect(repo.currentUid, 'A');
+      when(() => repo.recover('A')).thenAnswer((_) async {
+        when(() => repo.currentUid).thenReturn(null);
+      });
+      await cubit.signOut();
+      expect(cubit.state, const DriverSessionReady());
+      verify(() => repo.recover('A')).called(2);
+    },
+  );
+  test('account switch during recovery cannot open protected gate', () async {
+    final pending = Completer<void>();
+    when(() => repo.recover('A')).thenAnswer((_) => pending.future);
+    final cubit = DriverSessionCubit(repo);
+    addTearDown(cubit.close);
+    final recovery = cubit.signOut();
+    when(() => repo.currentUid).thenReturn('B');
+    pending.complete();
+    await recovery;
+    expect(cubit.state, const DriverSessionFailure());
+    verifyNever(() => repo.recover('B'));
+  });
   blocTest<DriverSessionCubit, DriverSessionState>(
     'valid restored session',
     build: () => DriverSessionCubit(repo),
