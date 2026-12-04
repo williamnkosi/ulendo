@@ -95,10 +95,39 @@ class AccountDemoView extends StatelessWidget {
               ),
             ]),
             SizedBox(height: spacing.l),
-            const _UnavailableRow(
-              title: 'Sign out',
-              icon: Icons.logout,
-              chevron: false,
+            Semantics(
+              container: true,
+              button: true,
+              enabled: false,
+              excludeSemantics: true,
+              label: 'Sign out. Unavailable in demo',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  OutlinedButton(
+                    onPressed: null,
+                    style: OutlinedButton.styleFrom(
+                      disabledForegroundColor:
+                          theme.colorScheme.onSurfaceVariant,
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.logout),
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Text('Sign out', textAlign: TextAlign.center),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(height: spacing.s),
+                  Text(
+                    'Unavailable in demo',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -108,16 +137,10 @@ class AccountDemoView extends StatelessWidget {
 }
 
 class _UnavailableRow extends StatelessWidget {
-  const _UnavailableRow({
-    required this.title,
-    required this.icon,
-    this.detail,
-    this.chevron = true,
-  });
+  const _UnavailableRow({required this.title, required this.icon, this.detail});
   final String title;
   final IconData icon;
   final String? detail;
-  final bool chevron;
 
   @override
   Widget build(BuildContext context) {
@@ -149,7 +172,7 @@ class _UnavailableRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (chevron) const Icon(Icons.chevron_right),
+            const Icon(Icons.chevron_right),
           ],
         ),
       ),

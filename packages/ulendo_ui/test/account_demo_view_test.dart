@@ -46,9 +46,19 @@ void main() {
       expect(find.text('Unavailable in demo'), findsNWidgets(4));
       final disabled = tester
           .widgetList<Semantics>(find.byType(Semantics))
-          .where((widget) => widget.properties.enabled == false)
+          .where(
+            (widget) =>
+                widget.properties.enabled == false &&
+                (widget.properties.label?.contains('Unavailable in demo') ??
+                    false),
+          )
           .toList();
       expect(disabled, hasLength(4));
+      final signOut = tester.widget<OutlinedButton>(
+        find.byType(OutlinedButton),
+      );
+      expect(signOut.onPressed, isNull);
+      expect(signOut.onLongPress, isNull);
       for (final widget in disabled) {
         expect(widget.properties.onTap, isNull);
         expect(widget.properties.button, isTrue);
