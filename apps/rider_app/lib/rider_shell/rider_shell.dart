@@ -44,8 +44,15 @@ class _RiderShellState extends State<RiderShell> {
   Widget build(BuildContext context) {
     final uid = widget.userId;
 
-    return RepositoryProvider<UserDataRepository>(
-      create: (_) => RiderProfileRepository(),
+    return MultiRepositoryProvider(
+      providers: [
+        RepositoryProvider<UserDataRepository>(
+          create: (_) => RiderProfileRepository(),
+        ),
+        RepositoryProvider<RideHistoryRepository>(
+          create: (_) => FirestoreRideHistoryRepository(),
+        ),
+      ],
       child: MultiBlocProvider(
         providers: [
           BlocProvider<UserDataBloc>(
@@ -56,6 +63,12 @@ class _RiderShellState extends State<RiderShell> {
               bloc.add(UserDataLoaded(uid));
               return bloc;
             },
+          ),
+          BlocProvider<RideHistoryCubit>(
+            create: (context) => RideHistoryCubit(
+              repository: context.read<RideHistoryRepository>(),
+              role: RideHistoryRole.rider,
+            )..watch(uid),
           ),
           BlocProvider<PermissionsBloc>(
             create: (context) =>
