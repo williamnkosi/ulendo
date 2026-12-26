@@ -9,9 +9,14 @@ service cloud.firestore {
     match /rider_devices/{deviceId} {
       allow read, write: if false;
     }
-    // Individual completed-trip snapshots are readable by their participants.
+    // Completed-trip snapshots are readable (get and bounded list) by their participants.
     match /rides/{rideId} {
       allow get: if request.auth != null &&
+        resource.data.status == 'completed' &&
+        (resource.data.riderId == request.auth.uid ||
+         resource.data.driverId == request.auth.uid);
+      allow list: if request.auth != null &&
+        request.query.limit <= 50 &&
         resource.data.status == 'completed' &&
         (resource.data.riderId == request.auth.uid ||
          resource.data.driverId == request.auth.uid);

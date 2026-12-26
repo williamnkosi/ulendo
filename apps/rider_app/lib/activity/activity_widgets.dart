@@ -1,6 +1,28 @@
 import 'package:flutter/material.dart';
-import 'package:ulendo_ui/theme/tokens/app_spacing.dart';
 import 'package:ulendo_ui/theme/tokens/app_radii.dart';
+import 'package:ulendo_ui/theme/tokens/app_spacing.dart';
+
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+String formatRideDateTime(DateTime dateTime) {
+  final month = _months[dateTime.month - 1];
+  final hour = dateTime.hour.toString().padLeft(2, '0');
+  final minute = dateTime.minute.toString().padLeft(2, '0');
+  return '${dateTime.day} $month ${dateTime.year} · $hour:$minute';
+}
 
 class ActivityBody extends StatelessWidget {
   const ActivityBody({super.key, required this.children});
@@ -15,25 +37,6 @@ class ActivityBody extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: children,
       ),
-    ),
-  );
-}
-
-class SampleNotice extends StatelessWidget {
-  const SampleNotice({
-    super.key,
-    this.message = 'These rides are examples for preview only.',
-  });
-  final String message;
-  @override
-  Widget build(BuildContext context) => ActivityCard(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Sample activity', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        Text(message),
-      ],
     ),
   );
 }
