@@ -8,7 +8,7 @@ const { ROOT, PROJECT, assertEmulatorTarget } = require("../../scripts/emulator-
 // Guard BEFORE importing SDKs or creating bypass/clear contexts.
 assertEmulatorTarget(process.env);
 const { initializeTestEnvironment, assertSucceeds } = require("@firebase/rules-unit-testing");
-const { doc, getDoc, setDoc, deleteDoc, collection, getDocs } = require("firebase/firestore");
+const { doc, getDoc, setDoc, deleteDoc, collection, getDocs, query, where, orderBy, limit } = require("firebase/firestore");
 const { ref, onValue, set, remove, update, serverTimestamp, onDisconnect, goOffline, goOnline } = require("firebase/database");
 // onValue cancellation retains the permission code that get() loses.
 const get = (target) => new Promise((resolve, reject) => {
@@ -56,7 +56,7 @@ beforeEach(async () => {
       await set(ref(admin.database(), key), { synthetic: true });
     }
     await setDoc(doc(admin.firestore(), "rides/ride-one"), {
-      rideId: "ride-one", riderId: "rider-owner", driverId: owner, status: "completed",
+      rideId: "ride-one", riderId: "rider-owner", driverId: owner, status: "completed", completedAt: 1000,
     });
     await setDoc(doc(admin.firestore(), "_rideHistoryCursors/cursor-one"), { synthetic: true });
   });
@@ -268,6 +268,54 @@ test("completed-trip document reads are participant-only and client writes remai
     });
   });
   await denied(getDoc(doc(ctx("rider-owner").firestore(), "rides/not-completed")));
+});
+
+test("completed-trip list queries are participant-only and bounded", async () => {
+  const riderQuery = query(
+    collection(ctx("rider-owner").firestore(), "rides"),
+    where("riderId", "==", "rider-owner"),
+    where("status", "==", "completed"),
+    orderBy("completedAt", "desc"),
+    limit(20),
+  );
+  const riderSnapshot = await assertSucceeds(getDocs(riderQuery));
+  assert.deepEqual(riderSnapshot.docs.map((entry) => entry.id), ["ride-one"]);
+
+  const driverQuery = query(
+    collection(ctx(owner).firestore(), "rides"),
+    where("driverId", "==", owner),
+    where("status", "==", "completed"),
+    orderBy("completedAt", "desc"),
+    limit(20),
+  );
+  const driverSnapshot = await assertSucceeds(getDocs(driverQuery));
+  assert.deepEqual(driverSnapshot.docs.map((entry) => entry.id), ["ride-one"]);
+
+  for (const uid of [null, "unrelated"]) {
+    const db = ctx(uid).firestore();
+    await denied(getDocs(query(
+      collection(db, "rides"),
+      where("riderId", "==", "rider-owner"),
+      where("status", "==", "completed"),
+      orderBy("completedAt", "desc"),
+      limit(20),
+    )));
+    await denied(getDocs(query(
+      collection(db, "rides"),
+      where("driverId", "==", owner),
+      where("status", "==", "completed"),
+      orderBy("completedAt", "desc"),
+      limit(20),
+    )));
+  }
+
+  await denied(getDocs(query(
+    collection(ctx("rider-owner").firestore(), "rides"),
+    where("riderId", "==", "rider-owner"),
+    where("status", "==", "completed"),
+    orderBy("completedAt", "desc"),
+    limit(51),
+  )));
 });
 
 test("only the assigned driver can publish live ride location", async () => {
