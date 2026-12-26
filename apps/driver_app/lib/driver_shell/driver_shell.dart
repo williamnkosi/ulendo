@@ -14,6 +14,12 @@ import 'package:driver_app/services/polyline_service.dart';
 import 'package:driver_app/services/ride_management_service.dart';
 import 'package:ulendo_core/permissions/permissions_bloc.dart';
 import 'package:ulendo_core/messaging/messaging.dart';
+import 'package:ulendo_core/ulendo_core.dart'
+    show
+        FirestoreRideHistoryRepository,
+        RideHistoryCubit,
+        RideHistoryRepository,
+        RideHistoryRole;
 
 import '../account/driver_permission_setup.dart';
 import '../home/widgets/driver_readiness_panel.dart';
@@ -102,114 +108,133 @@ class _DriverShellState extends State<DriverShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return MultiBlocProvider(
-      providers: [
-        BlocProvider<DriverGpsCubit>.value(value: _gps),
-        BlocProvider<NotificationHubBloc>.value(value: _notificationHubBloc),
-        BlocProvider<RideManagementBloc>(
-          create: (context) {
-            _logger.d('Creating RideManagementBloc');
-            return RideManagementBloc(
-              locationService: LocationService(),
-              polylineService: PolylineService(),
-              rideManagementService: context.read<RideManagementService>(),
-              canGoOnline: () async {
-                await _gps.refresh();
-                return widget.enrolled &&
-                    _gps.state is DriverGpsAvailable &&
-                    driverAccessGranted(
-                      context.read<PermissionsBloc>().state,
-                    ) &&
-                    driverAlertsConnected(_notificationHubBloc.state);
-              },
-            );
-          },
-        ),
-      ],
-      child: BlocListener<PermissionsBloc, PermissionsState>(
-        listener: (_, state) => _startAlerts(state),
-        child: BlocBuilder<PermissionsBloc, PermissionsState>(
-          builder: (context, permissions) =>
-              BlocBuilder<NotificationHubBloc, NotificationHubState>(
-                builder: (context, alerts) =>
-                    BlocBuilder<DriverGpsCubit, DriverGpsState>(
-                      builder: (context, gps) => DriverOnlineReadiness(
-                        driverId: FirebaseAuth.instance.currentUser?.uid ?? '',
-                        allowed:
-                            widget.enrolled &&
-                            gps is DriverGpsAvailable &&
-                            driverAccessGranted(permissions) &&
-                            driverAlertsConnected(alerts),
-                        enrolled: widget.enrolled,
-                        child:
-                            BlocListener<
-                              RideManagementBloc,
-                              RideManagementState
-                            >(
-                              listener: (context, state) {
-                                if (state is! RideOffered) {
-                                  final route = _offerRoute;
-                                  _offerRoute = null;
-                                  if (route != null && route.isActive) {
-                                    Navigator.of(context).removeRoute(route);
+    final currentUid = FirebaseAuth.instance.currentUser?.uid;
+    return RepositoryProvider<RideHistoryRepository>(
+      create: (_) => FirestoreRideHistoryRepository(),
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider<DriverGpsCubit>.value(value: _gps),
+          BlocProvider<NotificationHubBloc>.value(value: _notificationHubBloc),
+          BlocProvider<RideHistoryCubit>(
+            create: (context) {
+              final cubit = RideHistoryCubit(
+                repository: context.read<RideHistoryRepository>(),
+                role: RideHistoryRole.driver,
+              );
+              if (currentUid != null && currentUid.isNotEmpty) {
+                cubit.watch(currentUid);
+              }
+              return cubit;
+            },
+          ),
+          BlocProvider<RideManagementBloc>(
+            create: (context) {
+              _logger.d('Creating RideManagementBloc');
+              return RideManagementBloc(
+                locationService: LocationService(),
+                polylineService: PolylineService(),
+                rideManagementService: context.read<RideManagementService>(),
+                canGoOnline: () async {
+                  await _gps.refresh();
+                  return widget.enrolled &&
+                      _gps.state is DriverGpsAvailable &&
+                      driverAccessGranted(
+                        context.read<PermissionsBloc>().state,
+                      ) &&
+                      driverAlertsConnected(_notificationHubBloc.state);
+                },
+              );
+            },
+          ),
+        ],
+        child: BlocListener<PermissionsBloc, PermissionsState>(
+          listener: (_, state) => _startAlerts(state),
+          child: BlocBuilder<PermissionsBloc, PermissionsState>(
+            builder: (context, permissions) =>
+                BlocBuilder<NotificationHubBloc, NotificationHubState>(
+                  builder: (context, alerts) =>
+                      BlocBuilder<DriverGpsCubit, DriverGpsState>(
+                        builder: (context, gps) => DriverOnlineReadiness(
+                          driverId:
+                              FirebaseAuth.instance.currentUser?.uid ?? '',
+                          allowed:
+                              widget.enrolled &&
+                              gps is DriverGpsAvailable &&
+                              driverAccessGranted(permissions) &&
+                              driverAlertsConnected(alerts),
+                          enrolled: widget.enrolled,
+                          child:
+                              BlocListener<
+                                RideManagementBloc,
+                                RideManagementState
+                              >(
+                                listener: (context, state) {
+                                  if (state is! RideOffered) {
+                                    final route = _offerRoute;
+                                    _offerRoute = null;
+                                    if (route != null && route.isActive) {
+                                      Navigator.of(context).removeRoute(route);
+                                    }
+                                    return;
                                   }
-                                  return;
-                                }
-                                if (_offerRoute != null) return;
-                                final bloc = context.read<RideManagementBloc>();
-                                final route = MaterialPageRoute<void>(
-                                  builder: (_) => MultiBlocProvider(
-                                    providers: [
-                                      BlocProvider<RideManagementBloc>.value(
-                                        value: bloc,
+                                  if (_offerRoute != null) return;
+                                  final bloc = context
+                                      .read<RideManagementBloc>();
+                                  final route = MaterialPageRoute<void>(
+                                    builder: (_) => MultiBlocProvider(
+                                      providers: [
+                                        BlocProvider<RideManagementBloc>.value(
+                                          value: bloc,
+                                        ),
+                                        BlocProvider<PermissionsBloc>.value(
+                                          value: context
+                                              .read<PermissionsBloc>(),
+                                        ),
+                                      ],
+                                      child: const RideDetailsPage(),
+                                    ),
+                                  );
+                                  _offerRoute = route;
+                                  Navigator.of(context)
+                                      .push(route)
+                                      .whenComplete(() {
+                                        if (identical(_offerRoute, route)) {
+                                          _offerRoute = null;
+                                        }
+                                      });
+                                },
+                                child: Scaffold(
+                                  body: Column(
+                                    children: [
+                                      const DriverRecoveryPanel(),
+                                      Expanded(child: _generatePage()),
+                                    ],
+                                  ),
+                                  bottomNavigationBar: BottomNavigationBar(
+                                    currentIndex: _selectedIndex,
+                                    onTap: (value) =>
+                                        setState(() => _selectedIndex = value),
+                                    items: const [
+                                      BottomNavigationBarItem(
+                                        icon: Icon(Icons.home),
+                                        label: 'Home',
                                       ),
-                                      BlocProvider<PermissionsBloc>.value(
-                                        value: context.read<PermissionsBloc>(),
+                                      BottomNavigationBarItem(
+                                        icon: Icon(Icons.attach_money),
+                                        label: 'Earnings',
+                                      ),
+                                      BottomNavigationBarItem(
+                                        icon: Icon(Icons.account_circle),
+                                        label: 'Account',
                                       ),
                                     ],
-                                    child: const RideDetailsPage(),
                                   ),
-                                );
-                                _offerRoute = route;
-                                Navigator.of(context)
-                                    .push(route)
-                                    .whenComplete(() {
-                                      if (identical(_offerRoute, route)) {
-                                        _offerRoute = null;
-                                      }
-                                    });
-                              },
-                              child: Scaffold(
-                                body: Column(
-                                  children: [
-                                    const DriverRecoveryPanel(),
-                                    Expanded(child: _generatePage()),
-                                  ],
-                                ),
-                                bottomNavigationBar: BottomNavigationBar(
-                                  currentIndex: _selectedIndex,
-                                  onTap: (value) =>
-                                      setState(() => _selectedIndex = value),
-                                  items: const [
-                                    BottomNavigationBarItem(
-                                      icon: Icon(Icons.home),
-                                      label: 'Home',
-                                    ),
-                                    BottomNavigationBarItem(
-                                      icon: Icon(Icons.attach_money),
-                                      label: 'Earnings',
-                                    ),
-                                    BottomNavigationBarItem(
-                                      icon: Icon(Icons.account_circle),
-                                      label: 'Account',
-                                    ),
-                                  ],
                                 ),
                               ),
-                            ),
+                        ),
                       ),
-                    ),
-              ),
+                ),
+          ),
         ),
       ),
     );
