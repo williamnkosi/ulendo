@@ -35,7 +35,7 @@ class _RiderShellState extends State<RiderShell> {
       case 1:
         return const ActivityPage();
       case 2:
-        return const AccountPage();
+        return AccountPage(fallbackEmail: widget.email);
     }
     return const HomePage();
   }
@@ -44,53 +44,56 @@ class _RiderShellState extends State<RiderShell> {
   Widget build(BuildContext context) {
     final uid = widget.userId;
 
-    return MultiBlocProvider(
-      providers: [
-        BlocProvider<UserDataBloc>(
-          create: (context) {
-            final bloc = UserDataBloc(
-              userDataRepository: RiderProfileRepository(),
-            );
-            bloc.add(UserDataLoaded(uid));
-            return bloc;
-          },
-        ),
-        BlocProvider<PermissionsBloc>(
-          create: (context) =>
-              PermissionsBloc()..add(const CheckRiderPermissionsEvent()),
-        ),
-        BlocProvider<TripManagementBloc>(
-          lazy: false,
-          create: (context) =>
-              TripManagementBloc(repository: TripManagementRepositoryImpl()),
-        ),
-      ],
-      child: RiderRegistrationPermissionListener(
-        onRetry: () =>
-            RepositoryProvider.of<RiderDeviceRegistration?>(context)?.retry(),
-        child: RiderProfileGate(
-          userId: uid,
-          email: widget.email,
-          child: RiderPermissionSetup(
-            child: Scaffold(
-              body: _generatePage(),
-              bottomNavigationBar: BottomNavigationBar(
-                currentIndex: _selectedIndex,
-                onTap: (value) => setState(() => _selectedIndex = value),
-                items: const [
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.home),
-                    label: 'Home',
-                  ),
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.local_activity_rounded),
-                    label: 'Activity',
-                  ),
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.account_circle),
-                    label: 'Account',
-                  ),
-                ],
+    return RepositoryProvider<UserDataRepository>(
+      create: (_) => RiderProfileRepository(),
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider<UserDataBloc>(
+            create: (context) {
+              final bloc = UserDataBloc(
+                userDataRepository: context.read<UserDataRepository>(),
+              );
+              bloc.add(UserDataLoaded(uid));
+              return bloc;
+            },
+          ),
+          BlocProvider<PermissionsBloc>(
+            create: (context) =>
+                PermissionsBloc()..add(const CheckRiderPermissionsEvent()),
+          ),
+          BlocProvider<TripManagementBloc>(
+            lazy: false,
+            create: (context) =>
+                TripManagementBloc(repository: TripManagementRepositoryImpl()),
+          ),
+        ],
+        child: RiderRegistrationPermissionListener(
+          onRetry: () =>
+              RepositoryProvider.of<RiderDeviceRegistration?>(context)?.retry(),
+          child: RiderProfileGate(
+            userId: uid,
+            email: widget.email,
+            child: RiderPermissionSetup(
+              child: Scaffold(
+                body: _generatePage(),
+                bottomNavigationBar: BottomNavigationBar(
+                  currentIndex: _selectedIndex,
+                  onTap: (value) => setState(() => _selectedIndex = value),
+                  items: const [
+                    BottomNavigationBarItem(
+                      icon: Icon(Icons.home),
+                      label: 'Home',
+                    ),
+                    BottomNavigationBarItem(
+                      icon: Icon(Icons.local_activity_rounded),
+                      label: 'Activity',
+                    ),
+                    BottomNavigationBarItem(
+                      icon: Icon(Icons.account_circle),
+                      label: 'Account',
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
