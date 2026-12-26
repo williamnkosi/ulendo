@@ -14,3 +14,6 @@ export 'services/http_service.dart';
 export 'permissions/permissions_bloc.dart';
 
 export 'messaging/messaging.dart';
+
+export 'ride_history/ride_history_repository.dart';
+export 'ride_history/ride_history_cubit.dart';
