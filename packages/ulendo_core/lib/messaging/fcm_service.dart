@@ -4,14 +4,23 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 
 /// Shell-owned message subscriptions. Registration belongs to the app lifetime.
 class FCMService {
-  FCMService({Stream<RemoteMessage>? foreground, Stream<RemoteMessage>? opened})
-    : _foreground = foreground ?? FirebaseMessaging.onMessage,
-      _opened = opened ?? FirebaseMessaging.onMessageOpenedApp;
+  FCMService({
+    Stream<RemoteMessage>? foreground,
+    Stream<RemoteMessage>? opened,
+    Future<RemoteMessage?> Function()? initialMessage,
+  }) : _foreground = foreground ?? FirebaseMessaging.onMessage,
+       _opened = opened ?? FirebaseMessaging.onMessageOpenedApp,
+       _initialMessage =
+           initialMessage ?? FirebaseMessaging.instance.getInitialMessage;
+
   final Stream<RemoteMessage> _foreground;
   final Stream<RemoteMessage> _opened;
+  final Future<RemoteMessage?> Function() _initialMessage;
   StreamSubscription<RemoteMessage>? _foregroundSubscription;
   StreamSubscription<RemoteMessage>? _openedSubscription;
   int _generation = 0;
+
+  Future<RemoteMessage?> getInitialMessage() => _initialMessage();
 
   void setupForegroundMessageHandler(void Function(RemoteMessage) handler) {
     final generation = _generation;
