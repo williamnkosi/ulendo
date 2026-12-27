@@ -28,4 +28,6 @@ sealed class TripManagementEvent with _$TripManagementEvent {
     String message, {
     @Default(false) bool onlyIfLoading,
   }) = TripWatchFailedEvent;
+  const factory TripManagementEvent.focusRideFromNotification(String rideId) =
+      FocusRideFromNotificationEvent;
 }

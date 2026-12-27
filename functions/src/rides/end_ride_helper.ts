@@ -4,6 +4,7 @@ import { DriverState, DriverStatusEnum, RideData, RideStatusEnum }
   from "../types/index";
 import { DriverPresence, hasLiveConnection }
   from "../drivers/connection_health_helper";
+import { notifyRiderRideEvent } from "./rider_notification_helper";
 
 export const OFFER_DURATION_MS = 20_000;
 export const SEARCH_DURATION_MS = 120_000;
@@ -82,8 +83,10 @@ export async function cancelRide(
   uid: string, rideId: string, db: Database = getDatabase(),
 ) {
   let error: https.HttpsError | undefined;
+  let cancelledAt: number | undefined;
   const result = await db.ref().transaction((current: RideState | null) => {
     error = undefined;
+    cancelledAt = undefined;
     if (!current) return current;
     const ride = current.active_rides?.[rideId];
     if (!ride || ride.riderId !== uid) {
@@ -98,7 +101,9 @@ export async function cancelRide(
         "Cancellation is only available before the ride starts.");
       return;
     }
-    return endRide(current, ride, RideStatusEnum.CANCELLED, Date.now());
+    const now = Date.now();
+    cancelledAt = now;
+    return endRide(current, ride, RideStatusEnum.CANCELLED, now);
   }, undefined, false);
   if (error) throw error;
   const ride = (result.snapshot.val() as RideState | null)
@@ -106,6 +111,10 @@ export async function cancelRide(
   if (!result.committed || !ride ||
     ![RideStatusEnum.CANCELLED, RideStatusEnum.EXPIRED].includes(ride.status)) {
     throw new https.HttpsError("failed-precondition", "Ride is unavailable.");
+  }
+  if (cancelledAt !== undefined && ride.status === RideStatusEnum.CANCELLED &&
+    ride.endedAt === cancelledAt) {
+    await notifyRiderRideEvent(ride.riderId, ride, RideStatusEnum.CANCELLED);
   }
   return { rideId, status: ride.status };
 }
