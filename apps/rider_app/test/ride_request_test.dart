@@ -5,12 +5,15 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_places_autocomplete_text_field/google_places_autocomplete_text_field.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:rider_app/home/ride_location_repository.dart';
 import 'package:rider_app/home/ride_request.dart';
 import 'package:rider_app/trip_management_bloc/index.dart';
 import 'package:ulendo_models/ulendo_models.dart' as models;
 
 class _MockTripBloc extends MockBloc<TripManagementEvent, TripManagementState>
     implements TripManagementBloc {}
+
+class _MockLocationRepository extends Mock implements RideLocationRepository {}
 
 void main() {
   setUpAll(() {
@@ -20,6 +23,7 @@ void main() {
         dropoff: models.Location(lat: 0, lng: 0, address: 'Dropoff'),
       ),
     );
+    registerFallbackValue(Prediction(description: 'fallback'));
   });
 
   for (final fieldIndex in [0, 1]) {
@@ -174,4 +178,139 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Use my current location populates pickup address and submits GPS pickup',
+    (tester) async {
+      dotenv.loadFromString(envString: 'GOOGLE_PLACES_API_KEY=test');
+      final bloc = _MockTripBloc();
+      final locationRepo = _MockLocationRepository();
+      const gpsPickup = models.Location(
+        lat: -13.9626,
+        lng: 33.7741,
+        address: 'Kamuzu Procession Rd, Lilongwe',
+      );
+      const dropoffLocation = models.Location(
+        lat: -13.9800,
+        lng: 33.7900,
+        address: 'Gateway Mall, Lilongwe',
+      );
+      when(() => bloc.state).thenReturn(const TripInitial());
+      when(() => locationRepo.resolveCurrentLocation())
+          .thenAnswer((_) async => gpsPickup);
+      when(() => locationRepo.resolve(any())).thenReturn(dropoffLocation);
+      addTearDown(bloc.close);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BlocProvider<TripManagementBloc>.value(
+            value: bloc,
+            child: RideRequestPage(locationRepository: locationRepo),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Use my current location'));
+      await tester.pumpAndSettle();
+
+      final fields = tester
+          .widgetList<GooglePlacesAutoCompleteTextFormField>(
+            find.byType(GooglePlacesAutoCompleteTextFormField),
+          )
+          .toList();
+      expect(
+        fields[0].textEditingController!.text,
+        'Kamuzu Procession Rd, Lilongwe',
+      );
+
+      final dropoffPrediction = Prediction(
+        description: 'Gateway Mall, Lilongwe',
+        placeId: 'gateway',
+        lat: '-13.9800',
+        lng: '33.7900',
+      );
+      fields[1].onSuggestionClicked!(dropoffPrediction);
+      fields[1].onPredictionWithCoordinatesReceived!(dropoffPrediction);
+      await tester.pump();
+
+      final button = tester.widget<ElevatedButton>(find.byType(ElevatedButton));
+      expect(button.onPressed, isNotNull);
+      button.onPressed!();
+
+      final event =
+          verify(() => bloc.add(captureAny())).captured.single
+              as RequestTripEvent;
+      expect(event.pickup, gpsPickup);
+      expect(event.dropoff, dropoffLocation);
+    },
+  );
+
+  testWidgets('Use my current location failure displays user-safe message', (
+    tester,
+  ) async {
+    dotenv.loadFromString(envString: 'GOOGLE_PLACES_API_KEY=test');
+    final bloc = _MockTripBloc();
+    final locationRepo = _MockLocationRepository();
+    when(() => bloc.state).thenReturn(const TripInitial());
+    when(() => locationRepo.resolveCurrentLocation()).thenThrow(
+      const RiderLocationException(
+        RiderLocationFailureReason.serviceDisabled,
+        'Location services are off. Turn on GPS or enter your pickup manually.',
+      ),
+    );
+    addTearDown(bloc.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BlocProvider<TripManagementBloc>.value(
+          value: bloc,
+          child: RideRequestPage(locationRepository: locationRepo),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Use my current location'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Location services are off. Turn on GPS or enter your pickup manually.',
+      ),
+      findsOneWidget,
+    );
+    final button = tester.widget<ElevatedButton>(find.byType(ElevatedButton));
+    expect(button.onPressed, isNull);
+  });
+
+  testWidgets('initialPickup pre-populates pickup field', (tester) async {
+    dotenv.loadFromString(envString: 'GOOGLE_PLACES_API_KEY=test');
+    final bloc = _MockTripBloc();
+    const initialPickup = models.Location(
+      lat: -13.9626,
+      lng: 33.7741,
+      address: 'City Centre, Lilongwe',
+    );
+    when(() => bloc.state).thenReturn(const TripInitial());
+    addTearDown(bloc.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BlocProvider<TripManagementBloc>.value(
+          value: bloc,
+          child: const RideRequestPage(
+            initialPickup: initialPickup,
+            autoFocusDropoff: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final fields = tester
+        .widgetList<GooglePlacesAutoCompleteTextFormField>(
+          find.byType(GooglePlacesAutoCompleteTextFormField),
+        )
+        .toList();
+    expect(fields[0].textEditingController!.text, 'City Centre, Lilongwe');
+  });
 }

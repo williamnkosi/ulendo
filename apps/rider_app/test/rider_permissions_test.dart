@@ -1,16 +1,34 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart'
+    as maps;
 import 'package:mocktail/mocktail.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:rider_app/home/home_page.dart';
+import 'package:rider_app/home/ride_location_repository.dart';
 import 'package:rider_app/trip_management_bloc/index.dart';
 import 'package:rider_app/trip_management_bloc/trip_management_repository.dart';
 import 'package:ulendo_core/permissions/permissions_bloc.dart';
 import 'package:ulendo_core/services/permissions_service.dart';
+import 'package:ulendo_models/ulendo_models.dart';
+
+class _FakeMaps extends maps.GoogleMapsFlutterPlatform {
+  @override
+  Widget buildViewWithConfiguration(
+    int creationId,
+    PlatformViewCreatedCallback onPlatformViewCreated, {
+    required maps.MapWidgetConfiguration widgetConfiguration,
+    maps.MapConfiguration mapConfiguration = const maps.MapConfiguration(),
+    maps.MapObjects mapObjects = const maps.MapObjects(),
+  }) => const SizedBox();
+}
 
 class MockTrips extends Mock implements TripManagementRepository {}
+
+class MockLocations extends Mock implements RideLocationRepository {}
 
 class FakePermissions implements PermissionsService {
   final statuses = <RideSharingPermission, PermissionStatus>{};
@@ -40,11 +58,26 @@ class FakePermissions implements PermissionsService {
 
 void main() {
   late FakePermissions service;
+  late MockLocations locations;
   late PermissionsBloc permissions;
   late TripManagementBloc trips;
+
   setUp(() {
+    final previous = maps.GoogleMapsFlutterPlatform.instance;
+    maps.GoogleMapsFlutterPlatform.instance = _FakeMaps();
+    addTearDown(() => maps.GoogleMapsFlutterPlatform.instance = previous);
     dotenv.loadFromString(envString: 'GOOGLE_PLACES_API_KEY=test');
     service = FakePermissions();
+    locations = MockLocations();
+    when(() => locations.resolveCurrentLocation()).thenAnswer(
+      (_) async => const Location(
+        lat: -13.9626,
+        lng: 33.7741,
+        address: 'City Centre, Lilongwe',
+      ),
+    );
+    when(() => locations.watchCoordinates())
+        .thenAnswer((_) => const Stream.empty());
   });
   tearDown(() async {
     await permissions.close();
@@ -64,7 +97,7 @@ void main() {
             BlocProvider.value(value: permissions),
             BlocProvider.value(value: trips),
           ],
-          child: const HomePage(),
+          child: HomePage(locationRepository: locations),
         ),
       ),
     );
