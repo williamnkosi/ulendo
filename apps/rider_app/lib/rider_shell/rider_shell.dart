@@ -11,6 +11,7 @@ import 'package:rider_app/trip_management_bloc/index.dart';
 import 'package:rider_app/trip_management_bloc/trip_management_repository.dart';
 import 'package:ulendo_core/ulendo_core.dart';
 
+import '../home/ride_location_repository.dart';
 import '../user_data_form/rider_profile_repository.dart';
 import '../home/rider_permission_setup.dart';
 
@@ -51,6 +52,9 @@ class _RiderShellState extends State<RiderShell> {
         ),
         RepositoryProvider<RideHistoryRepository>(
           create: (_) => FirestoreRideHistoryRepository(),
+        ),
+        RepositoryProvider<RideLocationRepository>(
+          create: (_) => RideLocationRepository(),
         ),
       ],
       child: MultiBlocProvider(
