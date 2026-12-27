@@ -7,6 +7,9 @@ import {
 } from "../types/index";
 import { completeRide } from "./completion_helper";
 import { releaseOffer, offerExpired, RideState } from "./end_ride_helper";
+import {
+  notifyRiderRideEvent, RiderRideEventStatus,
+} from "./rider_notification_helper";
 
 const phases = [RideStatusEnum.OFFERED, RideStatusEnum.ACCEPTED,
   RideStatusEnum.ARRIVED, RideStatusEnum.IN_PROGRESS];
@@ -20,9 +23,11 @@ export async function transitionRide(
   if (next !== RideStatusEnum.COMPLETED) {
     let error: https.HttpsError | undefined;
     let expired = false;
+    let transitionedAt: number | undefined;
     const result = await db.ref().transaction((current: RideState | null) => {
       error = undefined;
       expired = false;
+      transitionedAt = undefined;
       if (!current) return current;
       const ride = current.active_rides?.[rideId];
       if (!ride || ride.driverId !== uid) {
@@ -47,6 +52,7 @@ export async function transitionRide(
         expired = true;
         return releaseOffer(current, ride, now);
       }
+      transitionedAt = now;
       return { ...current,
         active_rides: { ...current.active_rides,
           [rideId]: { ...ride, status: next, [timestamp]: now } },
@@ -62,6 +68,14 @@ export async function transitionRide(
       !Number.isFinite(confirmed[timestamp])) {
       throw new https.HttpsError("failed-precondition", expired ?
         "This offer has expired." : "Ride is unavailable.");
+    }
+    if (transitionedAt !== undefined && confirmed.status === next &&
+      confirmed[timestamp] === transitionedAt &&
+      (next === RideStatusEnum.ACCEPTED || next === RideStatusEnum.ARRIVED ||
+        next === RideStatusEnum.IN_PROGRESS)) {
+      await notifyRiderRideEvent(
+        confirmed.riderId, confirmed, next as RiderRideEventStatus,
+      );
     }
     return { rideId, status: next };
   }

@@ -6,6 +6,7 @@ import { CompletedRide, DriverStatusEnum, RideStatusEnum }
 import { RideState } from "./end_ride_helper";
 import { hasLiveConnection } from "../drivers/connection_health_helper";
 import { readTripHistory, saveTripHistory } from "./save_trip_history_helper";
+import { notifyRiderRideEvent } from "./rider_notification_helper";
 
 interface CompletionState extends RideState {
   ride_completions?: Record<string, CompletedRide>;
@@ -76,8 +77,10 @@ export async function finishCompletion(
   await saveTripHistory(completed);
   const id = completed.rideId;
   let changed = false;
+  let cleaned = false;
   const cleanup = (current: CompletionState | null) => {
     changed = false;
+    cleaned = false;
     if (!current) return current;
     const pending = current.ride_completions?.[id];
     if (!pending) return current; // Another worker finished this operation.
@@ -112,12 +115,18 @@ export async function finishCompletion(
     delete activeRides[id];
     const work = { ...current.ride_completions };
     delete work[id];
+    cleaned = true;
     return { ...current, drivers, riderState,
       active_rides: activeRides, ride_completions: work };
   };
   const result = await db.ref().transaction(cleanup, undefined, false);
   if (!result.committed || changed) {
     throw new https.HttpsError("unavailable", "Completion needs recovery.");
+  }
+  if (cleaned) {
+    await notifyRiderRideEvent(
+      completed.riderId, completed, RideStatusEnum.COMPLETED,
+    );
   }
 }
 
