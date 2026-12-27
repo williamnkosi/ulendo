@@ -95,6 +95,7 @@ class TripManagementBloc
         ),
       );
     });
+    on<FocusRideFromNotificationEvent>(_onFocusRideFromNotification);
     _assignmentSubscription = _repository.watchActiveRideId().listen(
       (rideId) {
         if (!isClosed) add(ActiveRideIdChangedEvent(rideId));
@@ -321,6 +322,64 @@ class TripManagementBloc
       }
     } finally {
       _cancelPending = false;
+    }
+  }
+
+  static final _validNotificationRideId = RegExp(r'^[a-zA-Z0-9_-]{1,128}$');
+
+  Future<void> _onFocusRideFromNotification(
+    FocusRideFromNotificationEvent event,
+    Emitter<TripManagementState> emit,
+  ) async {
+    final rideId = event.rideId.trim();
+    if (!_validNotificationRideId.hasMatch(rideId)) return;
+    if (state is TripRequesting) return;
+    if (state.activeRideId == rideId) {
+      final current = state;
+      if (current is TripError && current.canRetryTracking) {
+        await _watchTrip(rideId, emit);
+      } else if (current is TripError && current.canRetryOutcome) {
+        await _loadOutcome(rideId, current.activeTrip, emit);
+      }
+      return;
+    }
+    if (state is! TripInitial &&
+        state is! TripCompleted &&
+        state is! TripEnded) {
+      return;
+    }
+
+    final previous = state;
+    final generation = ++_watchGeneration;
+    emit(TripLoading(rideId: rideId));
+    try {
+      final trip = await (() async {
+        try {
+          return await _repository.getTrip(rideId: rideId);
+        } catch (_) {
+          return await _repository.getCompletedTrip(rideId: rideId);
+        }
+      })().timeout(const Duration(seconds: 15));
+      if (isClosed ||
+          emit.isDone ||
+          generation != _watchGeneration ||
+          state.activeRideId != rideId ||
+          state is! TripLoading) {
+        return;
+      }
+      if (trip.status.canCancel || trip.status == RideStatus.inProgress) {
+        await _watchTrip(rideId, emit);
+        return;
+      }
+      emit(TripManagementState.fromTrip(trip));
+    } catch (_) {
+      if (!isClosed &&
+          !emit.isDone &&
+          generation == _watchGeneration &&
+          state.activeRideId == rideId &&
+          state is TripLoading) {
+        emit(previous);
+      }
     }
   }
 
